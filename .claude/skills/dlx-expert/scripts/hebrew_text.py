@@ -22,6 +22,7 @@ line never starts with a bare number that belongs to the name on the line above.
 Placeholders: ONE marker only, "[לאשר: ...]". Anything not supplied by the client or by a checked source is
 written as [לאשר: what is missing]. The builders paint it amber; qa_text.py --final fails if one is left.
 """
+import json
 import re
 
 LRM, RLM, LRE, PDF = "‎", "‏", "‪", "‬"
@@ -152,3 +153,63 @@ def split_rich(text: str):
         if pos < len(part):
             segs.append((part[pos:], bold, False))
     return [s for s in segs if s[0]]
+
+
+# ---------------------------------------------------------------- spec metadata stored in the file
+# "sources" / "supplied" from a builder spec travel inside the .docx / .pptx, so qa_text.py can tell a sourced claim
+# from an invented one. Core properties (comments) are capped at 255 characters, so the full JSON lives in a custom
+# XML part (customXml/dlx-meta.xml: Word and PowerPoint keep such parts untouched); short metadata is also mirrored
+# into the comments field for older readers.
+META_PART = "/customXml/dlx-meta.xml"
+META_NS = "urn:dlx:meta"
+META_RT = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml"
+
+
+def meta_blob(meta: dict) -> bytes:
+    from xml.sax.saxutils import escape
+    return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+            f'<dlxMeta xmlns="{META_NS}">{escape(json.dumps(meta, ensure_ascii=False))}</dlxMeta>').encode("utf-8")
+
+
+def store_meta(doc_or_prs, meta: dict, make_part):
+    """Attach the metadata part to a python-docx Document or python-pptx Presentation. make_part(partname,
+    content_type, blob, package) builds that library's opc Part (the two libraries order the arguments differently)."""
+    if not meta:
+        return
+    main = doc_or_prs.part
+    main.relate_to(make_part(META_PART, "application/xml", meta_blob(meta), main.package), META_RT)
+    short = json.dumps(meta, ensure_ascii=False)
+    if len(short) <= 255:
+        doc_or_prs.core_properties.comments = short
+
+
+def read_meta(path: str) -> dict:
+    """{"sources": [...], "supplied": [...]} from a built .docx/.pptx: the custom XML part, else the comments field."""
+    import zipfile
+    from xml.etree import ElementTree as ET
+    out = {}
+    try:
+        z = zipfile.ZipFile(path)
+    except (OSError, zipfile.BadZipFile):
+        return out
+    with z:
+        for name in z.namelist():
+            if name.startswith("customXml/") and name.endswith(".xml"):
+                try:
+                    root = ET.fromstring(z.read(name))
+                except ET.ParseError:
+                    continue
+                if root.tag == f"{{{META_NS}}}dlxMeta":
+                    try:
+                        return json.loads(root.text or "{}")
+                    except ValueError:
+                        return out
+        if "docProps/core.xml" in z.namelist():
+            try:
+                root = ET.fromstring(z.read("docProps/core.xml"))
+                d = root.find("{http://purl.org/dc/elements/1.1/}description")
+                if d is not None and d.text:
+                    out = json.loads(d.text)
+            except (ET.ParseError, ValueError):
+                pass
+    return out if isinstance(out, dict) else {}

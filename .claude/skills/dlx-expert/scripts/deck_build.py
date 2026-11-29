@@ -17,11 +17,14 @@ Slide kinds (spec "slides"[].kind):
   steps     {kicker, headline, steps[3-4]{title,text}}
   product   {kicker, headline, window_title, columns[]{title, cards[]{text, hot?}}, image?, note?}  (app mock)
   numbers   {kicker, headline, numbers[1-3]{value,label}, note? | risk?}
-  formula   {kicker, headline, terms[{value,label}], result{value,label}, note?}
+  formula   {kicker, headline, terms[{value,label,op?}], result{value,label}, note?}
+            op (on every term after the first): × (default) + − ÷ - a per-unit waterfall is
+            price, then {"op": "−"} VAT, fees, materials = margin; qa_deck.py recomputes the arithmetic
   tiers     {kicker, headline, tiers[3]{name,price,points[],featured?}, note?}
-  table     {kicker, headline, columns[], rows[[...]], note?}
-  ask       {kicker, headline, amount?, uses[{label,pct}], promise?, next?, contact?}  (bars only if pct are real numbers)
-  team      {kicker, headline, team[{name, role, initials, edge}]}
+  table     {kicker, headline, columns[], rows[[...]], note?}   rows shrink to fit (6 rows; 5 with a note), else error
+  ask       {kicker, headline, amount?, uses[{label,pct}], promise?, next?, contact?}  (bars only if pct are real numbers;
+            up to 4 uses with bars, 5 without: merge small items into "אחר")
+  team      {kicker, headline, team[{name, role, initials, edge}]}   up to 4 people
   finance   {kicker, headline, columns[], rows[[...]], unit?{price_incl_vat, vat, after_fees, after_tax}}
   closing   {headline, next?, contact}
 Every slide may have "notes" (sources and caveats go there, never as small print on the slide). Instructions to
@@ -42,7 +45,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hebrew_text import bidi_fix, split_rich  # noqa: E402
+from hebrew_text import bidi_fix, split_rich, store_meta  # noqa: E402
 
 try:
     from pptx import Presentation
@@ -61,6 +64,15 @@ FONT = "Heebo"
 AMBER = "F2B33D"
 MIN_PT = 24
 HEAD_PT = 36                 # slide headline (a full sentence; 36pt keeps most on one line at 16:9)
+FOOTER_Y = H - 0.42          # the accent bar ("footer-bar"): nothing may reach it
+SAFE_BOTTOM = H - 0.55       # lowest edge any content may reach (qa_deck.py fails a shape below the footer line)
+OPS = {"×": "×", "x": "×", "*": "×", "+": "+", "-": "−", "−": "−", "–": "−", "÷": "÷", "/": "÷"}
+
+
+class LayoutError(SystemExit):
+    """The content does not fit the slide kind: stop with a clear message instead of drawing off the slide."""
+    def __init__(self, n, msg):
+        super().__init__(f"LAYOUT ERROR (slide {n}): {msg}")
 
 
 class Theme:
@@ -156,7 +168,7 @@ def header(slide, t, s, n, total, dark=False):
     text(slide, M, 0.95, W - 2 * M, 1.6, s["headline"], HEAD_PT, ink, bold=True, spacing=1.0).name = "headline"
     # footer: page number on the end side, brand on the start side
     # no small print on a presented slide: no page number, no footnotes (sources go to the speaker notes)
-    rect(slide, W - M - 0.9, H - 0.42, 0.9, 0.06, t.accent)
+    rect(slide, W - M - 0.9, FOOTER_Y, 0.9, 0.06, t.accent).name = "footer-bar"
 
 
 # ---------------------------------------------------------------- slide kinds
@@ -246,6 +258,8 @@ def k_product(sl, t, s, n, total):
         text(sl, x0 + 1.3, y0 + 0.02, w - 1.6, 0.5, s.get("window_title", ""), MIN_PT, "FFFFFF", bold=True,
              anchor="m")
         cols = s["columns"]
+        if max(len(c.get("cards", [])) for c in cols) > 2:
+            raise LayoutError(n, "product mock: up to 2 cards per column (a third card falls out of the window)")
         gap = 0.18
         cw = (w - 0.5 - gap * (len(cols) - 1)) / len(cols)
         for i, col in enumerate(cols):
@@ -290,7 +304,12 @@ def k_formula(sl, t, s, n, total):
     items = []
     for i, term in enumerate(s["terms"]):
         if i:
-            items.append(("×", None, None))
+            op = str(term.get("op", "×")).strip()
+            if op not in OPS:
+                raise LayoutError(n, f"formula op '{op}' is not one of × + − ÷")
+            items.append((OPS[op], None, None))
+        elif term.get("op"):
+            raise LayoutError(n, "the first formula term takes no 'op' (it is the starting value)")
         items.append((term["value"], term["label"], term))
     items.append(("=", None, None))
     items.append((s["result"]["value"], s["result"]["label"], s["result"]))
@@ -343,6 +362,24 @@ def k_tiers(sl, t, s, n, total):
         text(sl, M, 6.0, W - 2 * M - 0.35, 0.6, s["note"], MIN_PT, t.ink)
 
 
+MIN_ROW_H = 0.5          # one line of 24pt text plus the cell margins
+
+
+def table_fit(n, top, header_h, row_h, rows, reserve):
+    """Row heights that keep the table (and `reserve` inches under it) above SAFE_BOTTOM: shrink the header to one
+    line first, then the rows down to one line each; if even that does not fit, stop with a clear error."""
+    room = SAFE_BOTTOM - reserve - top
+    if header_h + row_h * rows <= room:
+        return header_h, row_h
+    header_h = max(0.7, min(header_h, room - MIN_ROW_H * rows))
+    row_h = (room - header_h) / rows
+    if row_h < MIN_ROW_H - 1e-9:
+        fit = int((room - 0.7) // MIN_ROW_H)
+        raise LayoutError(n, f"{rows} table rows do not fit (room for {fit}{' with the note / strip below' if reserve else ''}). "
+                             "Split the table over two slides, move rows to the notes, or use \"mode\": \"send\"")
+    return header_h, min(row_h, 0.66)
+
+
 def k_table(sl, t, s, n, total):
     bg(sl, t.light)
     header(sl, t, s, n, total)
@@ -351,8 +388,9 @@ def k_table(sl, t, s, n, total):
     first = tw * (0.34 if len(cols) <= 5 else 0.27)
     cw = (tw - first) / (len(cols) - 1)
     # header row is taller by default: column names may take two lines
-    rh0, rhn = s.get("header_h", 1.0), s.get("row_h", 0.66)
     y = s.get("top", 2.6)
+    rh0, rhn = table_fit(n, y, s.get("header_h", 1.0), s.get("row_h", 0.66), len(rows),
+                         s.get("reserve", 0.7 if s.get("note") else 0.0))
     for ri, row in enumerate([cols] + rows):
         rh = rh0 if ri == 0 else rhn
         x = W - M
@@ -396,12 +434,19 @@ def k_ask(sl, t, s, n, total):
     y = y0 + 0.6
     nums = [_num(u.get("pct")) for u in s["uses"]]
     real = all(v is not None for v in nums) and abs(sum(nums) - 100) < 0.5
+    # one line of text (0.5) + bar (0.14) + air: the step shrinks to fit above the footer, never below one line
+    need = 0.74 if real else 0.55
+    step = min(0.95 if real else 0.7, (SAFE_BOTTOM - y) / max(1, len(s["uses"])))
+    if step < need - 1e-9:
+        fit = int((SAFE_BOTTOM - y) // need)
+        raise LayoutError(n, f"{len(s['uses'])} uses of funds do not fit (room for {fit}). Merge the small ones into "
+                             "\"אחר\" or move the split to a table slide")
     for u, v in zip(s["uses"], nums):
         text(sl, xr, y, half, 0.5, f"{u['label']}  ·  {u['pct']}", MIN_PT, t.ink)
         if real:
-            rect(sl, xr, y + 0.55, half, 0.14, "E1E6F0")
-            rect(sl, xr + half * (1 - v / 100), y + 0.55, half * v / 100, 0.14, t.accent)
-        y += 0.95 if real else 0.7
+            rect(sl, xr, y + 0.53, half, 0.14, "E1E6F0")
+            rect(sl, xr + half * (1 - v / 100), y + 0.53, half * v / 100, 0.14, t.accent)
+        y += step
     xl = M
     if s.get("promise"):
         rect(sl, xl, 2.55, half, 3.0, t.dark, MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.05)
@@ -418,23 +463,30 @@ def k_team(sl, t, s, n, total):
     bg(sl, t.light)
     header(sl, t, s, n, total)
     y = 2.6
+    step = min(1.35, (SAFE_BOTTOM - y + 0.12) / max(1, len(s["team"])))
+    ch = min(1.15, step - 0.12)
+    if ch < 0.95 - 1e-9:
+        raise LayoutError(n, f"{len(s['team'])} people do not fit (up to 4). Show the core team; advisers go to the notes")
     for m in s["team"]:
-        rect(sl, M, y, W - 2 * M, 1.15, t.card, MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.08, line="D8DDE8")
-        rect(sl, W - M - 1.0, y + 0.22, 0.72, 0.72, t.dark, MSO_SHAPE.OVAL)
-        text(sl, W - M - 1.0, y + 0.26, 0.72, 0.62, m.get("initials", ""), MIN_PT, "FFFFFF", bold=True,
+        rect(sl, M, y, W - 2 * M, ch, t.card, MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.08, line="D8DDE8")
+        rect(sl, W - M - 1.0, y + (ch - 0.72) / 2, 0.72, 0.72, t.dark, MSO_SHAPE.OVAL)
+        text(sl, W - M - 1.0, y + (ch - 0.62) / 2, 0.72, 0.62, m.get("initials", ""), MIN_PT, "FFFFFF", bold=True,
              align="ctr", anchor="m")
-        text(sl, W - M - 5.0, y + 0.1, 3.8, 0.95, [f"**{m['name']}**", m["role"]], MIN_PT, t.ink, spacing=0.95)
-        text(sl, M + 0.3, y + 0.1, W - 2 * M - 5.6, 0.95, m.get("edge", ""), MIN_PT, t.muted, anchor="m")
-        y += 1.35
+        text(sl, W - M - 5.0, y + (ch - 0.95) / 2, 3.8, 0.95, [f"**{m['name']}**", m["role"]], MIN_PT, t.ink,
+             spacing=0.95, anchor="m")
+        text(sl, M + 0.3, y + (ch - 0.95) / 2, W - 2 * M - 5.6, 0.95, m.get("edge", ""), MIN_PT, t.muted, anchor="m")
+        y += step
 
 
 def k_finance(sl, t, s, n, total):
     """Financials: a 3-year table (customers, revenue, costs, cash flow, break-even) and a per-sale profitability
     strip that DOES the VAT arithmetic (price incl. VAT / 1.18) and leaves fees and tax as inputs."""
-    k_table(sl, t, dict(s, note=None, header_h=0.62, row_h=0.6, top=2.45), n, total)
+    reserve = 1.2 if s.get("unit") else 0.0          # the profitability strip under the table
+    hh, rh = table_fit(n, 2.45, 0.62, 0.6, len(s["rows"]), reserve)
+    k_table(sl, t, dict(s, note=None, header_h=hh, row_h=rh, top=2.45, reserve=reserve), n, total)
     if s.get("unit"):
         u = s["unit"]
-        y = 2.45 + 0.62 + 0.6 * len(s["rows"]) + 0.35
+        y = 2.45 + hh + rh * len(s["rows"]) + 0.35
         rect(sl, M, y, W - 2 * M, 0.85, t.dark, MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.15)
         price = _num(u.get("price_incl_vat"))
         vat = _num(u.get("vat", 18)) or 18
@@ -607,8 +659,10 @@ def build(spec, out):
         notes(sl, s)
     prs.core_properties.title = spec.get("title", "")
     meta = {k: spec[k] for k in ("sources", "supplied") if spec.get(k)}
-    if meta:
-        prs.core_properties.comments = json.dumps(meta, ensure_ascii=False)
+    # a custom XML part, not core_properties.comments (capped at 255 characters: long source lists crashed here)
+    from pptx.opc.package import Part
+    from pptx.opc.packuri import PackURI
+    store_meta(prs, meta, lambda n, ct, blob, pkg: Part(PackURI(n), ct, pkg, blob))
     # metadata for qa_deck.py, in each slide's name (core properties are capped at 255 characters): the slide kind,
     # the presentation mode, and every number the slide shows with its label (cross-slide consistency check)
     nums = metrics(spec)

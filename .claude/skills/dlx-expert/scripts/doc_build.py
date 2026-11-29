@@ -28,7 +28,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hebrew_text import bidi_fix, has_hebrew, ils, split_rich  # noqa: E402
+from hebrew_text import bidi_fix, has_hebrew, ils, split_rich, store_meta  # noqa: E402
 
 try:
     from docx import Document
@@ -321,9 +321,11 @@ def bullets(d, items, brand, size=10.5, after=1.5, indent=0.4, keep=True):
 def set_sources(d, spec):
     """Store the spec's sources and the facts the CLIENT supplied in the file, so qa_text.py can tell a sourced
     claim or a supplied phone/address from an invented one."""
+    from docx.opc.packuri import PackURI
+    from docx.opc.part import Part
     meta = {k: spec[k] for k in ("sources", "supplied") if spec.get(k)}
-    if meta:
-        d.core_properties.comments = json.dumps(meta, ensure_ascii=False)
+    # a custom XML part, not core_properties.comments (capped at 255 characters: 3 sources crashed the build)
+    store_meta(d, meta, lambda n, ct, blob, pkg: Part(PackURI(n), ct, blob, pkg))
 
 
 DEFAULT_CANCEL = ("ביטול: כל צד יכול לבטל בהודעה בכתב. משלמים על אבני הדרך שהושלמו ועל העבודה שבוצעה עד יום "

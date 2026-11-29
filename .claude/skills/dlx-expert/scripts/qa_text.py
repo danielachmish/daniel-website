@@ -46,7 +46,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import json  # noqa: E402
 from hebrew_text import (HARD_LEFTOVER, HEB, OLD_MARKER, PLACEHOLDER, bidi_problems, find_claims,  # noqa: E402
-                         find_dummies, has_hebrew, CURRENT_RANGE, CASE_LAW)
+                         find_dummies, has_hebrew, read_meta, CURRENT_RANGE, CASE_LAW)
 
 VAT_RATE = 18  # Israel, from 1.1.2025 (רשות המסים). Verified 11/2026 - re-check every January.
 AI_CLICHES = ["בעולם המשתנה", "חשוב לציין", "לסיכום ניתן לומר", "הנני לפנות", "בעידן של היום", "מהווה פתרון",
@@ -174,17 +174,14 @@ def check_docx(path):
         if any(has_hebrew(c.text) for row in t.rows for c in row.cells):
             if t._tbl.tblPr.find(qn("w:bidiVisual")) is None:
                 log("WARN", f"טבלה {i + 1} בעברית בלי bidiVisual: העמודה הראשונה תהיה משמאל")
-    load_sources(doc.core_properties.comments)
+    load_sources(read_meta(path))
     return doc, texts
 
 
-def load_sources(comments):
-    try:
-        meta = json.loads(comments or "{}")
-        SOURCES.extend(meta.get("sources", []))
-        SUPPLIED.extend(meta.get("supplied", []))
-    except (ValueError, AttributeError):
-        pass
+def load_sources(meta):
+    """meta: the dict hebrew_text.read_meta() finds in the file (custom XML part, or the old comments field)."""
+    SOURCES.extend(x for x in meta.get("sources", []) if isinstance(x, dict))
+    SUPPLIED.extend(x for x in meta.get("supplied", []) if isinstance(x, str))
 
 
 def check_docx_kind(doc, texts, kind):
@@ -459,7 +456,7 @@ def check_pptx(path, kind):
             log("FAIL", f"מצגת משקיעים של {n} שקפים (מקסימום 15, יעד 10-12)")
         elif n < 8:
             log("WARN", f"רק {n} שקפים: חסרים כנראה חלקים (בעיה, פתרון, שוק, מודל, תנועה, צוות, גיוס)")
-    load_sources(prs.core_properties.comments)
+    load_sources(read_meta(path))
     check_text(texts, kind)
 
 
