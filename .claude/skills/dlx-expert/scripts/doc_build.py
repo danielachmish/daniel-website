@@ -23,7 +23,7 @@ Design system: Heebo (headings) + Assistant (body), A4, one brand colour + dark 
 8pt spacing grid. Every paragraph is RTL (w:bidi), every run carries complex-script size/bold/font
 (Word uses szCs/bCs/cs for Hebrew - setting only sz is the #1 reason Hebrew comes out the wrong size),
 tables are visually RTL (w:bidiVisual), and all text goes through hebrew_text.bidi_fix().
-Placeholders [לאשר ...] / [להשלים ...] are highlighted in amber so nobody sends them by accident.
+Placeholders [לאשר: ...] are highlighted in amber so nobody sends them by accident ([להשלים] is retired: qa_text fails it).
 """
 import json
 import os

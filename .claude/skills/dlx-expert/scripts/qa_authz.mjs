@@ -9,6 +9,9 @@
 //   - security headers on EVERY page and API response listed (CSP, nosniff, frame protection, HSTS on https)
 //   - every state-changing <form> has a CSRF token; a call without a token is refused; another user's token is refused
 //   - login rate limiting (optional block), protected pages not served to anonymous, owner data not cacheable
+//   - capability links without login ("anonymousToken": a customer's personal manage link): guessed / missing /
+//     another customer's token refused, actions refused, CSRF, token leaks (Referrer-Policy, other sites, logs), revocation
+//   - an owner's POST answered 303 to a normal page of the site (Post/Redirect/Get) counts as success ("ownerAccept3xx")
 // Node 18+ (built-in fetch), no dependencies. Exit 1 on any FAIL. Run against local/staging only, on a FRESH seed
 // (it sends real state-changing requests; a second run on the same data can report changes from the first).
 // NOT covered (write these as explicit resources, or as tests in the app): an id smuggled in the body of a request to
@@ -53,13 +56,22 @@ const CSRF_FIELDS = (cfg.csrf?.fieldNames || ['_csrf', 'csrf_token', 'csrfToken'
   'csrfmiddlewaretoken', '__RequestVerificationToken', '_token']).map(s => s.toLowerCase());
 const CSRF_HEADER = cfg.csrf?.headerName || 'x-csrf-token';
 const M = r => (r.method || 'GET').toUpperCase();
+// resources with "anonymousToken" are capability links (a customer's personal link, no login): checked separately below
+const RES = (cfg.resources || []).filter(r => !r.anonymousToken);
+const TOKEN_RES = (cfg.resources || []).filter(r => r.anonymousToken);
 const isChanging = r => r.stateChanging || !['GET', 'HEAD'].includes(M(r));
 const is2xx = s => s >= 200 && s < 300;
+// Post/Redirect/Get: a form POST answered with 303 to a normal page of the same site IS a success. Not one that goes to
+// the login, an error page or another site. cfg.ownerAccept3xx: false (or "acceptRedirect": false on a resource) to demand 2xx
+const redirectTarget = res => { const loc = res.headers && res.headers.get('location'); if (!loc || res.status < 300 || res.status >= 400) return null;
+  try { const u = new URL(loc, BASE + '/'); return u.origin === new URL(BASE).origin ? u.pathname + u.search : null; } catch { return null; } };
+const isSuccessRedirect = res => { const t = redirectTarget(res); return !!t && !/login|signin|sign-in|auth|error|denied|forbidden|unauthori[sz]ed|\b40[134]\b|\b50\d\b/i.test(t); };
 
 const results = [];
 const pass = m => results.push(['PASS', m]);
 const warn = m => results.push(['WARN', m]);
 const fail = m => results.push(['FAIL', m]);
+const note = m => results.push(['INFO', m]);
 const log = [];
 
 // ---------- cookie jar + session ----------
@@ -114,12 +126,23 @@ function variants(m) {
     map(c => `&#${c};`), map(c => `&#x${c.toString(16)};`), encodeURIComponent(m)])];
 }
 const contains = (text, markers) => markers.find(mk => variants(mk).some(v => text.includes(v)));
-// personal data that is easy to recognise automatically in A's own response (phones, e-mails, Israeli ID-like numbers)
+// personal data that is easy to recognise automatically in A's own response (phones, e-mails, Israeli ID-like numbers).
+// Only in the TEXT a person reads: <svg>, <script>, <style> and every attribute value (ids in links, SVG path data,
+// UUIDs, ISO dates in datetime=, hashes) are removed first, and a match must not touch letters, hex digits, "-", ":",
+// "/" or "." (so UUID fragments, dates like 2026-11-29 and times are never "phones"). cfg.ignoreMarkers: strings or
+// "/regex/" that are public on purpose (the business's own phone in every footer).
+const PHONE_RE = new RegExp('(?<![\\w.:/+-])(?:(?:\\+972[- ]?|0)(?:5\\d|7\\d|[23489])[- ]?\\d{3}[- ]?\\d{4}' +   // Israeli mobile / landline
+  '|\\+(?!972)[1-9]\\d{0,2}[- ]?\\(?\\d{1,4}\\)?(?:[- ]?\\d{2,4}){2,3}' +                                     // international, with +
+  '|\\d{9})(?![\\w.:/]|-\\d)', 'g');                                                                       // 9 digits: Israeli ID-like
+const IGNORE = (cfg.ignoreMarkers || []).map(x => /^\/.+\/[a-z]*$/.test(x) ? new RegExp(x.slice(1, x.lastIndexOf('/')), x.slice(x.lastIndexOf('/') + 1)) : x);
+const ignored = m => IGNORE.some(x => typeof x === 'string' ? m === x || m.includes(x) : x.test(m));
+const readableText = t => /^\s*[[{]/.test(t) ? t.replace(/"[^"]*"\s*:/g, ' ')   // JSON: keep the values, drop the keys
+  : t.replace(/<(svg|script|style|template)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ');
 function autoMarkers(text) {
-  const out = new Set();
-  for (const m of text.matchAll(/\+?\d[\d\- ]{7,}\d/g)) out.add(m[0]);
-  for (const m of text.matchAll(/[\w.+-]+@[\w-]+\.[\w.]+/g)) out.add(m[0]);
-  return [...out].slice(0, 20);
+  const out = new Set(), t = readableText(text);
+  for (const m of t.matchAll(PHONE_RE)) if (!/^(\d)\1+$/.test(m[0].replace(/\D/g, ''))) out.add(m[0]);   // not 000000000
+  for (const m of t.matchAll(/[\w.+-]+@[\w-]+\.[\w.]+/g)) out.add(m[0]);
+  return [...out].filter(m => !ignored(m)).slice(0, 20);
 }
 
 async function login(name, spec) {
@@ -156,7 +179,7 @@ async function login(name, spec) {
   }
   const tp = spec.csrfPage || cfg.csrf?.tokenPage;   // one of THIS user's pages that renders a form with a token
   if (tp) { const pg = await s.req('GET', tp); const t = findCsrf(pg.text); if (t) s.csrf = t; }
-  if ((cfg.resources || []).some(isChanging) && s.jar.size && !s.csrf)
+  if (RES.some(isChanging) && s.jar.size && !s.csrf)
     warn(`[${name}] no CSRF token for this user (set users.${name}.csrfPage to one of ITS pages with a form): ` +
          'state-changing refusals may come from CSRF, not authorization, so they are inconclusive');
   return s;
@@ -238,7 +261,7 @@ async function snapshot(A, r) {
 }
 // everything A can see, as one string: used to detect ANY change caused by an attacker's request
 async function snapshotAll(A) {
-  const paths = [...new Set([...(cfg.resources || []).filter(r => r.verify).map(r => r.verify.path), ...ownerBodies.keys()])];
+  const paths = [...new Set([...RES.filter(r => r.verify).map(r => r.verify.path), ...ownerBodies.keys()])];
   let out = '';
   for (const p of paths) { const v = await A.req('GET', p); out += `\n${p} ${v.status} ${v.text}`; }
   return out;
@@ -260,6 +283,8 @@ async function attempt(who, sess, r, A) {
   if (is2xx(res.status) && !r.allowEmpty2xx) return fail(`${tag}: HTTP ${res.status}: succeeded but must be refused (403/404/401)`);
   if (is2xx(res.status)) return warn(`${tag}: HTTP ${res.status} without A's data (allowEmpty2xx): confirm by eye`);
   if (res.status >= 500) return warn(`${tag}: HTTP ${res.status} (refused by crashing: return 403/404 cleanly)`);
+  if (isChanging(r) && !r.verify && isSuccessRedirect(res))
+    return fail(`${tag}: HTTP ${res.status} -> ${redirectTarget(res)}: answered like a success (PRG redirect) and there is no "verify" path to prove nothing changed`);
   const toLogin = res.status >= 300 && res.status < 400 && /login|signin|auth/i.test(res.headers.get('location') || '');
   pass(`${tag}: refused (HTTP ${res.status}${toLogin ? ' -> login' : ''})${before !== null ? ', A\'s data unchanged' : ''}`);
 }
@@ -270,7 +295,8 @@ for (const [name, spec] of Object.entries(cfg.users || {})) sessions[name] = awa
 const A = sessions.A;
 const attackers = Object.entries(sessions).filter(([n, s]) => n !== 'A' && s);
 const anon = new Session('anonymous');
-if (!A || !attackers.length || Object.values(sessions).some(s => !s)) fail('need user A (owner) and at least one other working user in config.users');
+if (!Object.keys(cfg.users || {}).length && TOKEN_RES.length) note('no users in config: only the capability-link checks run');
+else if (!A || !attackers.length || Object.values(sessions).some(s => !s)) fail('need user A (owner) and at least one other working user in config.users');
 else {
   checkCookies(A);
   for (const p of cfg.pages || []) {
@@ -285,7 +311,7 @@ else {
                      : fail(`form ${method} ${action} on ${p} has NO CSRF token field`);
     }
   }
-  const globalMarkersEarly = (cfg.resources || []).flatMap(r => [...(r.ownerMarkers || []), ...(r.ownerMarker ? [r.ownerMarker] : [])]);
+  const globalMarkersEarly = RES.flatMap(r => [...(r.ownerMarkers || []), ...(r.ownerMarker ? [r.ownerMarker] : [])]);
   for (const p of cfg.protectedPages || []) {
     const r = await anon.req('GET', p);
     const leaked = contains(r.text, [...globalMarkersEarly, A.spec.whoami?.marker].filter(Boolean));
@@ -293,7 +319,7 @@ else {
       ? fail(`anonymous GET ${p}: HTTP ${r.status}: protected page served without login${leaked ? ` (shows A's data "${leaked}")` : ''}`)
       : pass(`anonymous GET ${p}: refused (HTTP ${r.status}${r.headers.get('location') ? ' -> ' + r.headers.get('location') : ''})`);
   }
-  for (const r of cfg.resources || []) {
+  for (const r of RES) {
     for (const mk of [...(r.ownerMarkers || []), ...(r.ownerMarker ? [r.ownerMarker] : [])]) globalMarkers.add(mk);
     if (!isChanging(r)) {
       const o = await A.req('GET', r.path, { headers: r.headers });
@@ -307,14 +333,21 @@ else {
   const idRoute = /\/(?:[\w-]*?)(\d{2,}|[0-9a-f]{8}-[0-9a-f-]{27,})(?=[\/.?#;]|$)/i;   // /orders/12, /labels/12.pdf, uuid.pdf
   // a route "carries an id" in its path (/orders/123) or in an owner-like query parameter (?owner=, ?store_id=)
   const idParam = /^(id|.*_id|.*[a-z]Id|.*ID|owner|store|user|account|customer|tenant|org|company)$/;
+  // static files are not id routes (/icon-192.png, /app.3f2a.js, /fonts/x-700.woff2), unless they live where user files
+  // live (/uploads/123.jpg, /labels/12.pdf stay id routes). cfg.staticPaths: a regex for more static locations
+  const STATIC_EXT = /\.(png|jpe?g|gif|webp|avif|svg|ico|bmp|css|js|mjs|map|woff2?|ttf|otf|eot|webmanifest|txt|xml)$/i;
+  const USER_FILES = /\/(uploads?|files?|attachments?|photos?|labels?|invoices?|receipts?|documents?|media|exports?|users?|orders?)\//i;
+  const isStatic = p => !USER_FILES.test(p) && ((cfg.staticPaths && new RegExp(cfg.staticPaths, 'i').test(p)) || (STATIC_EXT.test(p) &&
+    (/\/(static|assets|public|_next|build|dist|fonts?|icons?|images?|img|css|js)\//i.test(p) || /[a-z][-_@.]?\d{2,}[^/]*$/i.test(p.split('/').pop()))));
   const routeKey = u => {
     const [path, q = ''] = u.split('?');
+    if (isStatic(path) && !q) return null;
     const sp = new URLSearchParams(q.replace(/&amp;/g, '&'));
     const ps = [...sp.keys()].filter(k => idParam.test(k) || idParam.test(k.toLowerCase())
       || /^(\d{2,}|[0-9a-f]{8}-[0-9a-f-]{27,})$/i.test(sp.get(k) || '')).sort();   // any param whose VALUE looks like an id
     return ps.length ? `${path}?${ps.join('&')}` : (idRoute.test(path) ? path : null);
   };
-  const covered = new Set((cfg.resources || []).map(r => routeKey(r.path) || r.path.split('?')[0]));
+  const covered = new Set(RES.map(r => routeKey(r.path) || r.path.split('?')[0]));
   const found = new Set();
   for (const p of cfg.pages || []) {
     const o = await A.req('GET', p);
@@ -376,7 +409,7 @@ else {
   uncovered.length ? fail(`route coverage: ${uncovered.length} route(s) with an id found on A's pages but not tested as a resource: ${uncovered.slice(0, 8).join(', ')}`)
                    : pass(`route coverage: all ${found.size} id routes linked from A's pages are tested`);
   // every resource A can READ is also attacked with WRITE methods (a DELETE /orders/:id without an ownership check)
-  for (const r of cfg.resources || []) {
+  for (const r of RES) {
     if (isChanging(r) || !ownerBodies.has(r.path) || r.writeProbe === false) continue;
     for (const method of ['DELETE', 'PUT', 'PATCH', 'POST']) {
       for (const [n, s2] of [['anonymous', anon], ...attackers]) {
@@ -396,11 +429,11 @@ else {
   }
   pass('write-method probe (DELETE/PUT/PATCH as every attacker) run on every readable resource');
   // attacks before the owner baseline, so a destructive baseline cannot hide them
-  for (const r of cfg.resources || []) {
+  for (const r of RES) {
     await attempt('anonymous', anon, r, A);
     for (const [n, s] of attackers) await attempt(n, s, r, A);
   }
-  for (const r of cfg.resources || []) {
+  for (const r of RES) {
     if (r.baseline === false) continue;
     // CSRF first, while the call would still succeed for the owner: no token, then another user's token
     if (isChanging(r) && A.jar.size && r.csrfCheck !== false && !r.ownerMustBeRefused) {
@@ -411,8 +444,8 @@ else {
         const nr = await A.req(M(r), r.path, { json: r.json, form: r.form, ...opts });
         if (before !== null && before !== await snapshot(A, r)) { fail(`CSRF: ${M(r)} ${r.path} accepted ${label}: HTTP ${nr.status} and A's data changed`); continue; }
         const after = before !== null ? await snapshot(A, r) : null;
-        is2xx(nr.status) || (before !== null && before !== after)
-          ? fail(`CSRF: ${M(r)} ${r.path} accepted ${label} (HTTP ${nr.status}${before !== after ? ', data changed' : ''})`)
+        is2xx(nr.status) || (before !== null && before !== after) || (before === null && isSuccessRedirect(nr))
+          ? fail(`CSRF: ${M(r)} ${r.path} accepted ${label} (HTTP ${nr.status}${before !== after ? ', data changed' : ''}${isSuccessRedirect(nr) ? ' -> ' + redirectTarget(nr) : ''})`)
           : pass(`CSRF: ${M(r)} ${r.path} ${label} refused (HTTP ${nr.status})`);
       }
       // the "simple request" bodies a foreign site can send without a preflight: text/plain and multipart/form-data
@@ -448,11 +481,17 @@ else {
         : pass(`rule: A -> ${M(r)} ${r.path} (${r.name}) refused for the owner too (HTTP ${res.status})`);
       continue;
     }
-    const res = await A.req(M(r), r.path, { json: r.json, form: r.form, headers: r.headers });
+    let res = await A.req(M(r), r.path, { json: r.json, form: r.form, headers: r.headers });
     const mk = [...(r.ownerMarkers || []), ...(r.ownerMarker ? [r.ownerMarker] : [])];
+    let via = '';
+    if (!is2xx(res.status) && cfg.ownerAccept3xx !== false && r.acceptRedirect !== false && isSuccessRedirect(res)) {
+      const to = redirectTarget(res), first = res.status;   // follow it as A: the page it leads to must load
+      const f = await A.req('GET', to);
+      if (is2xx(f.status)) { via = ` -> ${first} ${to} -> HTTP ${f.status}`; res = mk.length && contains(res.text, mk) ? { ...f, text: res.text + f.text } : f; }
+    }
     const ok = is2xx(res.status) && (!mk.length || contains(res.text, mk));
-    ok ? pass(`baseline A -> ${M(r)} ${r.path}: HTTP ${res.status} (the owner can, so the refusals above mean something)`)
-       : fail(`baseline A -> ${M(r)} ${r.path}: HTTP ${res.status}: the OWNER cannot do it, so this check proves nothing. Fix the config`);
+    ok ? pass(`baseline A -> ${M(r)} ${r.path}: ${via ? 'redirect (PRG)' + via : 'HTTP ' + res.status} (the owner can, so the refusals above mean something)`)
+       : fail(`baseline A -> ${M(r)} ${r.path}: HTTP ${res.status}${redirectTarget(res) ? ' -> ' + redirectTarget(res) : ''}: the OWNER cannot do it, so this check proves nothing. Fix the config`);
     if (ok) {
       checkHeaders(r.path, res.headers, /json/i.test(res.headers.get('content-type') || '') ? 'api' : 'page');
       if (mk.length && !/no-store|private/.test((res.headers.get('cache-control') || '').toLowerCase()))
@@ -534,6 +573,110 @@ else {
       : pass(`logout: old session cookie refused after logout (HTTP ${w.status})`);
   } else warn('no "logout" block in config: server-side logout not tested');
 }
+
+// ---------- capability links: a personal link without login (the token in the link IS the key) ----------
+// A stranger (no token, a guessed / truncated / changed token, another customer's real token) must not see or change
+// the holder's data; the token must not leak (Referrer-Policy, links to other sites, logs, cache, search engines);
+// a foreign site must not make the holder's browser act (CSRF); and revocation must kill the link.
+//   { "name": "customer's personal link", "anonymousToken": {
+//       "path": "/b/{token}", "token": "${env:QA_TOKEN_A}", "otherToken": "${env:QA_TOKEN_B}",
+//       "ownerMarkers": ["Dana Cohen", "050-1234567"],  "verify": "/b/{token}", "csrfFrom": "/b/{token}",
+//       "actions": [{ "name": "cancel", "method": "POST", "path": "/b/{token}/cancel", "form": {} }],
+//       "revoke": { "method": "POST", "path": "/b/{token}/forget", "form": {} }, "logFiles": ["server.log"], "minBits": 128 } }
+const fillTok = (p, t) => p.split('{token}').join(encodeURIComponent(t));
+const stripCsrf = t => t.replace(/<input\b[^>]*>/gi, m => CSRF_FIELDS.includes(((m.match(/name\s*=\s*["']([^"']+)/i) || [])[1] || '').toLowerCase()) ? '' : m)
+  .replace(/<meta\b[^>]*csrf[^>]*>/gi, '');
+async function tokenChecks(r) {
+  const T = r.anonymousToken, tok = String(T.token || ''), nm = `[link] ${r.name || T.path}`;
+  if (!tok || !T.path || !T.path.includes('{token}')) { fail(`${nm}: anonymousToken needs "path" with {token} and a real "token" from the seed`); return; }
+  const mk = [...(r.ownerMarkers || []), ...(T.ownerMarkers || [])];
+  const holder = new Session('link-holder');
+  const view = async () => { const v = await holder.req('GET', fillTok(T.verify || T.path, tok)); return `${v.status} ${stripCsrf(v.text)}`; };
+  const h = await holder.req('GET', fillTok(T.path, tok));
+  if (!is2xx(h.status) || (mk.length && !contains(h.text, mk))) {
+    fail(`${nm}: the HOLDER of the link gets HTTP ${h.status}${mk.length ? ' without ' + JSON.stringify(mk[0]) : ''}: the refusals below would prove nothing. Fix the config`); return; }
+  pass(`${nm}: the holder opens the link (HTTP ${h.status})`);
+  if (!mk.length) warn(`${nm}: no ownerMarkers: a stranger who sees the holder's data is caught only if the page is identical`);
+  // how hard is the token to guess?
+  const classes = [/[a-z]/, /[A-Z]/, /[0-9]/, /[-_~.]/].reduce((n, re, i) => n + (re.test(tok) ? [26, 26, 10, 4][i] : 0), 0);
+  const bits = Math.round(tok.length * Math.log2(Math.max(classes, 2))), minBits = T.minBits || 128;
+  bits < 64 ? fail(`${nm}: the token has about ${bits} bits (${tok.length} chars): guessable; use >= 128 bits from a crypto random source`)
+    : bits < minBits ? warn(`${nm}: the token has about ${bits} bits (< ${minBits}); 128 bits (e.g. 22 base64url chars) is the usual floor`)
+    : pass(`${nm}: token of about ${bits} bits (if it comes from a crypto random source)`);
+  // where could the link leak?
+  const rp = (h.headers.get('referrer-policy') || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean).pop() || '';
+  if (['unsafe-url', 'no-referrer-when-downgrade'].includes(rp)) fail(`${nm}: Referrer-Policy "${rp}" sends the full link, token included, to every site the page links to or loads from`);
+  else if (!rp) warn(`${nm}: no Referrer-Policy (browsers default to strict-origin-when-cross-origin); set no-referrer or same-origin on token pages`);
+  else pass(`${nm}: Referrer-Policy "${rp}" keeps the token out of other sites' logs`);
+  const ext = [...h.text.matchAll(/(?:src|href|action|content|data-[\w-]+)\s*=\s*["'](https?:\/\/[^"']+)["']/gi)].map(m => m[1].replace(/&amp;/g, '&'))
+    .filter(u => { try { return new URL(u).origin !== new URL(BASE).origin; } catch { return false; } });
+  const leaking = ext.filter(u => u.includes(tok) || u.includes(encodeURIComponent(tok)));
+  leaking.length ? fail(`${nm}: the page puts the token in a URL of another site (${leaking[0].slice(0, 90)}): it ends up in their logs`)
+    : pass(`${nm}: the token is in none of the ${ext.length} link(s)/resource(s) to other sites`);
+  if (!/no-store|private/i.test(h.headers.get('cache-control') || '')) warn(`${nm}: no Cache-Control: no-store on the personal page (shared caches and proxies may keep it)`);
+  if (!/noindex/i.test((h.headers.get('x-robots-tag') || '') + ((h.text.match(/<meta\b[^>]*robots[^>]*>/i) || [''])[0])))
+    warn(`${nm}: the personal page is not noindex: a link that leaks once can end up in a search engine`);
+  if ((T.path.split('?')[1] || '').includes('{token}')) warn(`${nm}: the token is in the query string: it lands in server/proxy logs and analytics more easily; prefer the path`);
+  for (const lf of T.logFiles || []) {
+    let t = null; try { t = fs.readFileSync(lf, 'utf8'); } catch (e) { warn(`${nm}: cannot read log ${lf} (${e.code || e.message})`); }
+    if (t !== null) t.includes(tok) ? fail(`${nm}: the token is written to ${lf}: whoever reads the logs can act as the customer`) : pass(`${nm}: the token is not in ${lf}`);
+  }
+  // strangers: every guess must be refused, without the holder's data
+  const mut = tok.slice(0, -1) + (tok.at(-1) === 'a' ? 'b' : 'a');
+  const guesses = [['no token', ''], ['the token with its last character changed', mut], ['a truncated token', tok.slice(0, Math.max(4, tok.length >> 2))],
+    ['an all-zero token', '0'.repeat(tok.length)], ['the token in upper case', tok.toUpperCase()], ['the token in lower case', tok.toLowerCase()]]
+    .filter(([, g], i, a) => g !== tok && a.findIndex(([, x]) => x === g) === i);
+  if (T.otherToken) guesses.push(["ANOTHER customer's real token", String(T.otherToken)]); else warn(`${nm}: no "otherToken": another customer's link is not tried`);
+  const stranger = new Session('link-stranger');
+  const own = stripCsrf(h.text);
+  for (const [label, g] of guesses) {
+    const x = await stranger.req('GET', fillTok(T.path, g));
+    const leak = mk.length ? contains(x.text, mk) : null, same = is2xx(x.status) && stripCsrf(x.text) === own;
+    leak || same ? fail(`${nm}: ${label}: GET ${fillTok(T.path, g).slice(0, 60)} shows the holder's data (${leak ? '"' + leak + '"' : 'identical page'}; markers must be unique to the holder)`)
+      : pass(`${nm}: ${label}: HTTP ${x.status}, the holder's data not shown`);
+  }
+  if ((T.actions || []).length) {
+    const cp = T.publicCsrfPage || (T.otherToken ? fillTok(T.csrfFrom || T.path, String(T.otherToken)) : '/');
+    stranger.csrf = findCsrf((await stranger.req('GET', cp)).text);
+    if (!stranger.csrf) warn(`${nm}: the stranger got no form token from ${cp}: an action refusal may be a CSRF refusal, not a token check (set "publicCsrfPage")`);
+    // another customer's real token acts on THEIR booking (legitimate), so it is not an attack on the holder's actions
+    for (const a of T.actions) for (const [label, g] of guesses.filter(([, g]) => g !== String(T.otherToken || '\0'))) {
+      const before = await view();
+      const x = await stranger.req(M(a), fillTok(a.path, g), { form: a.json ? undefined : (a.form || {}), json: a.json });
+      const after = await view();
+      if (before !== after) fail(`${nm}: ${label}: ${M(a)} ${fillTok(a.path, g).slice(0, 60)} (${a.name || 'action'}) CHANGED the holder's page (HTTP ${x.status})`);
+      else if (is2xx(x.status) || isSuccessRedirect(x)) warn(`${nm}: ${label}: ${M(a)} (${a.name || 'action'}) answered like a success (HTTP ${x.status}) though the holder's page did not change: confirm`);
+      else pass(`${nm}: ${label}: ${M(a)} (${a.name || 'action'}) refused (HTTP ${x.status}), the holder's page unchanged`);
+    }
+    for (const a of T.actions) {   // a foreign site makes the HOLDER's browser post: no form token, foreign Origin
+      const before = await view();
+      const x = await holder.req(M(a), fillTok(a.path, tok), { form: a.json ? undefined : (a.form || {}), json: a.json, csrf: false, headers: { Origin: 'https://evil.example' } });
+      const after = await view();
+      before !== after || is2xx(x.status) ? fail(`${nm}: CSRF: ${M(a)} (${a.name || 'action'}) from a foreign site with the holder's link and no form token was accepted (HTTP ${x.status})`)
+        : pass(`${nm}: CSRF: ${M(a)} (${a.name || 'action'}) from a foreign site refused (HTTP ${x.status})`);
+    }
+    for (const a of T.actions) {   // the holder CAN act, so the refusals above mean something
+      if (a.baseline === false) continue;
+      holder.csrf = findCsrf((await holder.req('GET', fillTok(T.csrfFrom || T.path, tok))).text);
+      const before = await view();
+      const x = await holder.req(M(a), fillTok(a.path, tok), { form: a.json ? undefined : (a.form || {}), json: a.json });
+      const after = await view();
+      (is2xx(x.status) || isSuccessRedirect(x)) && (a.expectChange === false || before !== after)
+        ? pass(`${nm}: baseline: the holder ${M(a)} ${a.name || a.path} works (HTTP ${x.status}${redirectTarget(x) ? ' -> ' + redirectTarget(x) : ''})`)
+        : fail(`${nm}: baseline: the HOLDER cannot ${a.name || a.path} (HTTP ${x.status}${before === after ? ', nothing changed' : ''}): the refusals above prove nothing. Fix the config`);
+    }
+  }
+  if (T.revoke) {
+    holder.csrf = findCsrf((await holder.req('GET', fillTok(T.csrfFrom || T.path, tok))).text);
+    const x = await holder.req(M(T.revoke), fillTok(T.revoke.path, tok), { form: T.revoke.json ? undefined : (T.revoke.form || {}), json: T.revoke.json });
+    const later = await new Session('after-revoke').req('GET', fillTok(T.path, tok));
+    if (x.status >= 400) fail(`${nm}: revoke ${T.revoke.path} itself failed (HTTP ${x.status})`);
+    else is2xx(later.status) && (!mk.length || contains(later.text, mk))
+      ? fail(`${nm}: after revoking (${T.revoke.path}, HTTP ${x.status}) the old link still opens the holder's data (HTTP ${later.status})`)
+      : pass(`${nm}: after revoking, the old link is dead (HTTP ${later.status})`);
+  } else warn(`${nm}: no "revoke": not proven that the customer (or the business) can kill a leaked link`);
+}
+for (const r of TOKEN_RES) await tokenChecks(r);
 
 console.log('\n=== AUTHZ PROBE SUMMARY ===');
 for (const [s, m] of results) console.log(`${s.padEnd(5)} ${m}`);

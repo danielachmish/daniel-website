@@ -461,6 +461,9 @@ class Builder:
         r += 1
         r += 2
         table = out.get("table", [])
+        if self.spec.get("annual"):
+            # the narrow year-by-year table first: on a phone the first screen shows ~6 columns, the 36 months come after
+            r = self.build_annual(ws, r) + 2
         if table:
             self.section(ws, r, out.get("table_title", "חודש אחרי חודש"), FIRST_PERIOD_COL + self.n - 1)
             r += 1
@@ -483,8 +486,6 @@ class Builder:
                     ws.cell(row=r, column=FIRST_PERIOD_COL + j).font = LINK_FONT if not t.get("bold") else Font(name=FONT, bold=True, color="006100")
                 r += 1
             last_row = r - 1
-            if self.spec.get("annual"):
-                last_row = self.build_annual(ws, r + 1)
             ch = out.get("chart")
             if ch:
                 rows = [self.rows["Out_" + x][1] for x in ch["rows"]]

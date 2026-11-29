@@ -123,7 +123,9 @@ def bidi_problems(s: str):
         out.append(("מספר אחרי מילה לועזית ונקודה, בלי RLM (המספר נדבק למילה הלועזית)", m.group(0)))
     for m in re.finditer(r"[A-Za-z]%(?!‎)", s):
         out.append(("אחוז אחרי אות לועזית בלי LRM (יוצג %X)", m.group(0)))
-    for m in re.finditer(r"\(\s*\[[^\]]{0,12}\]\s*\)|\[\s*\([^)]{0,12}\)\s*\]", s):
+    # a footnote number in brackets inside parentheses, "([9])": rendered with the brackets flipped. A placeholder
+    # "([לאשר: מייל])" is not a reference and is left alone
+    for m in re.finditer(r"\(\s*\[\s*\d[\d,\-–\s]{0,8}\]\s*\)|\[\s*\(\s*\d[\d,\-–\s]{0,8}\)\s*\]", s):
         out.append(("סוגריים מרובעים בתוך עגולים בטקסט עברי (מוצגים הפוך ב-PDF): כותבים (מקור 9)", m.group(0)))
     if s.count("(") != s.count(")"):
         out.append(("סוגריים לא מאוזנים", s[:40]))

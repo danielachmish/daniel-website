@@ -181,6 +181,101 @@ E
   kill $SRV 2>/dev/null; SRV=
 fi
 
+echo "== 10. תיקונים מהרצות האמת"
+echo "== מצגת: מקורות ארוכים, פריסה ונוסחה (deck_build / qa_deck)"
+python3 - "$W" <<'E'
+import json, sys
+w = sys.argv[1]
+src = [{"claim": f"טענה {i} על שוק הקפה בחוף", "source": f"https://www.cbs.gov.il/he/item{i}.aspx, נבדק 11/2026"} for i in range(6)]
+t = {"kind": "title", "title": "קפה על החוף", "subtitle": "עגלה בחוף", "notes": "x"}
+c = {"kind": "closing", "headline": "פיילוט של חודש יוכיח את הביקוש", "next": "הצעד הבא: פגישה השבוע", "contact": "a@b.co.il", "notes": "x"}
+claim = {"kind": "statement", "kicker": "הבעיה", "headline": "אין קפה טוב בחוף לפני 10:00", "points": ["הרוב קונים קפה לפני 9:00."], "notes": "x"}
+json.dump({"sources": src + [{"claim": "הרוב", "source": "סקר, נבדק 11/2026"}], "slides": [t, claim, c]}, open(f"{w}/src_deck.json", "w"), ensure_ascii=False)
+rows = [[f"קיוסק {i}", "9:00", "14 ₪"] for i in range(7)]
+json.dump({"slides": [t, {"kind": "table", "kicker": "מתחרים", "headline": "אף אחד לא פותח לפני 8:00", "columns": ["מתחרה", "פתיחה", "מחיר"], "rows": rows, "notes": "x"}, c]}, open(f"{w}/t7_deck.json", "w"), ensure_ascii=False)
+f = {"kind": "formula", "kicker": "כלכלת כוס", "headline": "מכל הפוך נשארים 7.14 ₪", "notes": "x",
+     "terms": [{"value": "16 ₪", "label": "מחיר"}, {"value": "2.44 ₪", "label": "מע\"מ", "op": "−"}, {"value": "0.22 ₪", "label": "סליקה", "op": "−"}, {"value": "6.20 ₪", "label": "חומרים", "op": "−"}],
+     "result": {"value": "7.14 ₪", "label": "נשאר לכוס"}}
+json.dump({"slides": [t, f, c]}, open(f"{w}/f_ok.json", "w"), ensure_ascii=False)
+f["result"]["value"] = "9.14 ₪"
+json.dump({"slides": [t, f, c]}, open(f"{w}/f_bad.json", "w"), ensure_ascii=False)
+E
+run "מצגת עם יותר מ-255 תווים של מקורות נבנית (בלי ValueError)" pass '' -- python3 "$HERE/deck_build.py" "$W/src_deck.json" "$W/src_deck.pptx"
+run "טענה שמקורה מעבר ל-255 התווים מוכרת ב-qa_text" pass '' -- python3 "$HERE/qa_text.py" "$W/src_deck.pptx" --type deck
+run "טבלה של 7 שורות בשקף נעצרת בהודעה ברורה" fail 'LAYOUT ERROR.*table rows do not fit' -- python3 "$HERE/deck_build.py" "$W/t7_deck.json" "$W/t7_deck.pptx"
+python3 "$HERE/deck_build.py" "$W/f_ok.json" "$W/f_ok.pptx" >/dev/null 2>&1
+python3 - "$W" <<'E'
+import sys
+from pptx import Presentation
+from pptx.util import Inches
+w = sys.argv[1]
+p = Presentation(f"{w}/f_ok.pptx")
+p.slides[1].shapes.add_textbox(Inches(1), Inches(6.9), Inches(4), Inches(0.5)).text_frame.text = "שורה שגלשה"
+p.save(f"{w}/overflow.pptx")
+E
+run "צורה שגולשת לשורת הכותרת התחתונה נכשלת" fail 'נוגעת בשורת הכותרת התחתונה' -- python3 "$HERE/qa_deck.py" "$W/overflow.pptx"
+python3 "$HERE/deck_build.py" "$W/f_bad.json" "$W/f_bad.pptx" >/dev/null 2>&1
+run "נוסחת מפל (מחיר − מע\"מ − סליקה − חומרים) עם תוצאה שגויה נכשלת" fail 'נוסחה לא מתיישבת' -- python3 "$HERE/qa_deck.py" "$W/f_bad.pptx"
+run "נוסחת מפל נכונה עוברת" pass '' -- python3 "$HERE/qa_deck.py" "$W/f_ok.pptx"
+
+echo "== עובדות: חיסור במילים, ספירות, עקביות בין קבצים (qa_facts)"
+printf '# כוס\n16 ₪ פחות 2.44 ₪ פחות 0.22 ₪ פחות 6.20 ₪ נשארים 9.14 ₪.\n' >"$W/minus.md"
+printf '# מחקר\nתוכנית המחקר כוללת 12 משימות ב-3 שלבים.\nיום 2: טיסה לאתונה ב-10:30, 4 כרטיסים למוזיאון.\nהנחתי שהטיסה עולה 900 € לפי מה שכתבתם.\n' >"$W/counts.md"
+printf '# כוס\nרווח לכוס: 7.9 ₪\n' >"$W/x_plan.md"
+printf '{"רווח לכוס": 8.62}' >"$W/x_numbers.json"
+run "שרשרת 'פחות' עם תוצאה שגויה נכשלת" fail 'חישוב שגוי.*9.14' -- python3 "$HERE/qa_facts.py" "$W/minus.md"
+run "ספירות של התוכנית עצמה ('12 משימות', 'יום 2') אינן טענות חיצוניות" pass '' -- python3 "$HERE/qa_facts.py" "$W/counts.md" --final
+run "אותה תווית בערכים שונים בין קבצים (--cross) נכשלת" fail 'בערכים שונים בין הקבצים' -- python3 "$HERE/qa_facts.py" "$W/x_plan.md" "$W/x_numbers.json" --cross
+
+echo "== ספירת מילים אחת (qa_deck = qa_text)"
+run "qa_deck ו-qa_text סופרים אותן מילים" pass '' -- python3 -c "
+import sys; sys.path.insert(0, '$HERE'); import hebrew_text as H, qa_deck as Q
+t = 'קפה · מאפה · מים | 16 ₪ – כן'
+assert Q.words(t) == H.count_words(t) == 5, (Q.words(t), H.count_words(t))"
+
+echo "== qa_doc: לא נשארים עמודים מהרצה קודמת"
+python3 - "$W" <<'E'
+import sys, docx
+w = sys.argv[1]
+d = docx.Document()
+for i in range(120): d.add_paragraph("שורה ארוכה של טקסט בעברית כדי למלא כמה עמודים במסמך.")
+d.save(f"{w}/long.docx")
+d = docx.Document(); d.add_paragraph("עמוד אחד"); d.save(f"{w}/short.docx")
+E
+cp "$W/long.docx" "$W/sd.docx"; bash "$HERE/qa_doc.sh" "$W/sd.docx" "$W/sd" >/dev/null 2>&1; cp "$W/short.docx" "$W/sd.docx"
+run "הרצה שנייה בתיקייה של מסמך ארוך משאירה רק את העמודים החדשים" pass '' -- bash -c "bash '$HERE/qa_doc.sh' '$W/sd.docx' '$W/sd' >/dev/null 2>&1; test \$(ls '$W/sd/pages' | wc -l) -eq 1 && test \$(ls '$W/sd/phone' | wc -l) -eq 1"
+
+echo "== תוכנית עסקית ומסלול (doc_build plan / itinerary, qa_text)"
+python3 - "$W" <<'E'
+import json, sys
+w = sys.argv[1]
+p = {"type": "plan", "title": "עגלת קפה בחוף", "summary": ["המסקנה: כדאי לבדוק רישוי קודם."],
+     "sections": [{"title": "השוק", "paragraphs": ["בתל אביב יש 14 מוכרי קפה בחוף לפי סקר העירייה 2025."]}]}
+json.dump(p, open(f"{w}/plan_nosrc.json", "w"), ensure_ascii=False)
+p["sources"] = [{"claim": "14 מוכרי קפה", "source": "סקר העירייה 2025, נבדק 11/2026", "url": "https://www.tel-aviv.gov.il"}]
+json.dump(p, open(f"{w}/plan_ok.json", "w"), ensure_ascii=False)
+E
+python3 "$HERE/doc_build.py" "$W/plan_nosrc.json" "$W/plan_nosrc.docx" >/dev/null 2>&1
+python3 "$HERE/doc_build.py" "$W/plan_ok.json" "$W/plan_ok.docx" >/dev/null 2>&1
+run "תוכנית עם נתון חיצוני ובלי פרק מקורות נכשלת" fail "ואין פרק 'מקורות'" -- python3 "$HERE/qa_text.py" "$W/plan_nosrc.docx"
+run "תוכנית עם מקורות וקישור עוברת, בלי --type (לא נבדקת כהצעת מחיר)" pass '' -- python3 "$HERE/qa_text.py" "$W/plan_ok.docx"
+run "מסלול לדוגמה נבנה (A5, יום בעמוד)" pass '' -- python3 "$HERE/doc_build.py" "$ROOT/templates/documents/examples/itinerary.json" "$W/it.docx"
+
+echo "== גיליון רשומות (xlsx_build records / qa_xlsx)"
+python3 "$HERE/xlsx_build.py" "$ROOT/templates/sheet-model/kindergarten-payments.json" "$W/kg.xlsx" >/dev/null 2>&1
+python3 - "$W" <<'E'
+import sys, openpyxl
+w = sys.argv[1]
+b = openpyxl.load_workbook(f"{w}/kg.xlsx")
+b["משפחות"]["A7"].value = 524444444            # טלפון כמספר: ה-0 נעלם
+b["משפחות"]["I5"].value = "=C5+G5"             # נוסחה ששוברת את העמודה
+b.save(f"{w}/kg_bad.xlsx")
+E
+run "גיליון רשומות: טלפון כמספר ונוסחה ששוברת עמודה נכשלים" fail 'phone number.*stored as numbers' -- python3 "$HERE/qa_xlsx.py" "$W/kg_bad.xlsx" "$W/kgq" --no-render --mutate 0
+run "גיליון רשומות: נוסחה אחת לכל עמודה נבדקת לפי עמודה" fail 'column pattern' -- python3 "$HERE/qa_xlsx.py" "$W/kg_bad.xlsx" "$W/kgq2" --no-render --mutate 0
+run "גיליון בלי ערכים שמורים נכשל במסירה סופית (--final)" fail 'saved without a value' -- python3 "$HERE/qa_xlsx.py" "$W/kg.xlsx" "$W/kgq3" --no-render --mutate 0 --final
+run "--finalize כותב קובץ עם ערכים שמורים, ו---final עליו עובר" pass '' -- bash -c "python3 '$HERE/qa_xlsx.py' '$W/kg.xlsx' '$W/kgq4' --no-render --mutate 0 --finalize '$W/kg-final.xlsx' >/dev/null && python3 '$HERE/qa_xlsx.py' '$W/kg-final.xlsx' '$W/kgq5' --no-render --mutate 0 --final"
+
 echo "== 9. שער המסירה (delivery_gate)"
 mkdir -p "$W/gate"; echo v1 >"$W/gate/d.pdf"
 H=$(python3 "$HERE/delivery_gate.py" --hash "$W/gate/d.pdf" | python3 -c "import json,sys;print(json.load(sys.stdin)['d.pdf'])")

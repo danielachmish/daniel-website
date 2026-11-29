@@ -35,9 +35,10 @@ allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, WebSearch, WebFetch
 | שיווק, רשתות, מודעות מכירה | `templates/copy/`, `content_calendar.py` | `qa_copy.py` |
 | אתר / דף נחיתה / חנות | `templates/web-landing/` | `qa_web.mjs` |
 | מערכת / אפליקציה | `templates/system-blueprint/` | `qa_authz.mjs` (הרשאות) + `qa_web.mjs` |
-| אקסל ומודל כספי | `templates/sheet-model/`, `xlsx_build.py` | `qa_xlsx.py` |
+| אקסל ומודל כספי, מעקב (רשומות: תשלומים, לקוחות, מלאי) | `templates/sheet-model/` (3 דוגמאות), `xlsx_build.py` (`"mode": "records"` לרשומות) | `qa_xlsx.py ... --finalize final.xlsx` (מוסרים את `final.xlsx`) |
 | מסמכים, מצגות | `templates/documents/`, `doc_build.py`, `deck_build.py` | `qa_text.py`, `qa_doc.sh`, מצגת: `qa_deck.py` |
-| אסטרטגיה, תוכנית עסקית, בקשות אישיות (טיול, תקציב) | `templates/copy/strategy-onepager.md`, `xlsx_build.py` | `qa_facts.py --final` (חשבון ומקורות) + `qa_doc.sh` |
+| אסטרטגיה, תוכנית עסקית, דף אחד, תוכנית מחקר, מצגת למשקיע | `doc_build.py` סוג `plan` (`templates/documents/examples/plan.json`) ו-`itinerary` למסלול (`templates/documents/examples/itinerary.json`), `deck_build.py`, `xlsx_build.py` (36 חודשים: `templates/sheet-model/coffee-cart-36m.json`) | `qa_facts.py --final` (חשבון ומקורות) + `qa_facts.py <כל הקבצים> --cross` + `qa_doc.sh` (`qa_text.py --type plan` / `itinerary`) |
+| בקשות אישיות (טיול, אירוע, תקציב) | `doc_build.py` סוג `itinerary` (`templates/documents/examples/itinerary.json`), `xlsx_build.py` עם `"audience": "personal"` | `qa_facts.py --final` + `qa_doc.sh` (`qa_text.py --type itinerary`) |
 | קריוקי | `scripts/karaoke/karaoke.py` | `scripts/karaoke/qa_karaoke.py` |
 
 **שלושה לקחים שנלמדו בבדיקות האמת (חלים על כל תחום):**
@@ -53,7 +54,7 @@ allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, WebSearch, WebFetch
    מציגים את הדרכים (חינמית / בתשלום באישור / הלקוח עושה חלק), והלקוח בוחר.
 2. **לא ממציאים.** אין עובדה, מספר, ציטוט, המלצה, מחיר או נתון שלא הגיעו מהלקוח או ממקור שנבדק.
    **נתוני הדגמה** באב-טיפוס (שם, מחירים, שעות, לקוחות לדוגמה) מותרים רק כשהם מסומנים כך על המסך ובמסירה.
-   מה שחסר מסומן `[להשלים]` או נשאל.
+   מה שחסר מסומן `[לאשר: מה חסר]` או נשאל.
 3. **לא מוסרים בלי בדיקה בכלים.** סרטון: הרצת `scripts/qa_video.sh` והסתכלת על הפריימים. אתר: הרצת
    `scripts/qa_web.mjs --final` והסתכלת על צילומי המסך בטלפון ובמחשב. מסמך: הרצת `scripts/qa_doc.sh` וקראת כמו הנמען.
    "אמור לעבוד" זו לא בדיקה.
