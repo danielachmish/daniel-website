@@ -22,7 +22,9 @@ Slide kinds (spec "slides"[].kind):
             price, then {"op": "−"} VAT, fees, materials = margin; qa_deck.py recomputes the arithmetic
   tiers     {kicker, headline, tiers[3]{name,price,points[],featured?}, note?}
   table     {kicker, headline, columns[], rows[[...]], note?}   rows shrink to fit (6 rows; 5 with a note), else error
-  ask       {kicker, headline, amount?, uses[{label,pct}], promise?, next?, contact?}  (bars only if pct are real numbers;
+  ask       {kicker, headline, amount?, terms, uses[{label,pct}], promise?, next?, contact?}  (bars only if pct are real numbers;
+            "terms" = what the investor gets (loan: rate, term, repayment from the cash flow; profit share until N x;
+            equity: % and valuation) - REQUIRED whenever there is an "amount"; "[לאשר: ...]" is allowed in a skeleton;
             up to 4 uses with bars, 5 without: merge small items into "אחר")
   team      {kicker, headline, team[{name, role, initials, edge}]}   up to 4 people
   finance   {kicker, headline, columns[], rows[[...]], unit?{price_incl_vat, vat, after_fees, after_tax}}
@@ -84,6 +86,12 @@ class Theme:
         self.ink = b.get("ink", "141A2E")
         self.muted = b.get("muted", "5A6478")
         self.card = b.get("card", "FFFFFF")
+
+    def tint(self, color, f):
+        """The brand colour mixed with white (f = share of colour): table fills come from the brand, never a
+        default lavender."""
+        c = [int(color[i:i + 2], 16) for i in (0, 2, 4)]
+        return "".join(f"{round(255 - (255 - x) * f):02X}" for x in c)
 
 
 def C(h):
@@ -398,9 +406,9 @@ def k_table(sl, t, s, n, total):
             w = first if ci == 0 else cw
             x -= w
             if ri == 0:
-                fill = t.dark if ci == 1 else ("E6EAF3" if ci else None)
+                fill = t.dark if ci == 1 else (t.tint(t.dark, 0.10) if ci else None)
             else:
-                fill = "E8EEFF" if ci == 1 else (t.card if ri % 2 else "F0F2F7")
+                fill = t.tint(t.accent, 0.12) if ci == 1 else (t.card if ri % 2 else t.tint(t.dark, 0.05))
             if fill:
                 rect(sl, x + 0.03, y, w - 0.06, rh - 0.06, fill)
             color = "FFFFFF" if (ri == 0 and ci == 1) else (t.ink if ci <= 1 or ri == 0 else t.muted)
@@ -448,14 +456,26 @@ def k_ask(sl, t, s, n, total):
             rect(sl, xr + half * (1 - v / 100), y + 0.53, half * v / 100, 0.14, t.accent)
         y += step
     xl = M
-    if s.get("promise"):
-        rect(sl, xl, 2.55, half, 3.0, t.dark, MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.05)
-        prom = s["promise"] if isinstance(s["promise"], list) else [s["promise"]]
-        text(sl, xl + 0.35, 2.75, half - 0.7, 1.3, prom, 28, "FFFFFF", bold=True, spacing=1.0)
+    if s.get("amount") and not s.get("terms"):
+        raise LayoutError(n, "a raise without \"terms\": what does the investor get? (loan: rate, term and repayment "
+                             "from the cash flow / profit share until N x / equity % and valuation). Unknown yet: "
+                             "\"terms\": \"[לאשר: ...]\"")
+    if s.get("promise") or s.get("terms"):
+        rect(sl, xl, 2.55, half, 3.75, t.dark, MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.05)
+        yy = 2.75
+        if s.get("promise"):
+            prom = s["promise"] if isinstance(s["promise"], list) else [s["promise"]]
+            text(sl, xl + 0.35, yy, half - 0.7, 1.25, prom, 28, "FFFFFF", bold=True, spacing=1.0)
+            yy += 1.3
+        if s.get("terms"):
+            text(sl, xl + 0.35, yy, half - 0.7, 0.9, f"**מה המשקיע מקבל:** {s['terms']}", MIN_PT, "FFFFFF",
+                 spacing=1.0).name = "terms"
+            yy += 0.95
         if s.get("next"):
-            text(sl, xl + 0.35, 4.05, half - 0.7, 1.0, s["next"], MIN_PT, t.accent2, bold=True)
+            text(sl, xl + 0.35, yy, half - 0.7, 0.6, s["next"], MIN_PT, t.accent2, bold=True)
+            yy += 0.65
         if s.get("contact"):
-            text(sl, xl + 0.35, 4.95, half - 0.7, 0.55, s["contact"], MIN_PT, "C9D2E6")
+            text(sl, xl + 0.35, yy, half - 0.7, 0.55, s["contact"], MIN_PT, "C9D2E6")
 
 
 def k_team(sl, t, s, n, total):
@@ -469,9 +489,16 @@ def k_team(sl, t, s, n, total):
         raise LayoutError(n, f"{len(s['team'])} people do not fit (up to 4). Show the core team; advisers go to the notes")
     for m in s["team"]:
         rect(sl, M, y, W - 2 * M, ch, t.card, MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.08, line="D8DDE8")
-        rect(sl, W - M - 1.0, y + (ch - 0.72) / 2, 0.72, 0.72, t.dark, MSO_SHAPE.OVAL)
-        text(sl, W - M - 1.0, y + (ch - 0.62) / 2, 0.72, 0.62, m.get("initials", ""), MIN_PT, "FFFFFF", bold=True,
-             align="ctr", anchor="m")
+        ini = str(m.get("initials") or "").strip()
+        name = str(m.get("name") or "").strip()
+        if not name:
+            raise LayoutError(n, "a team member without a name: write \"[לאשר: שם]\" so it shows as missing")
+        if not ini or ini in ("?", "-") or "[" in ini:      # never an empty "?" circle: initials from a real name
+            ini = "" if "[" in name else "".join(w[0] for w in name.split()[:2])
+        if ini:
+            rect(sl, W - M - 1.0, y + (ch - 0.72) / 2, 0.72, 0.72, t.dark, MSO_SHAPE.OVAL)
+            text(sl, W - M - 1.0, y + (ch - 0.62) / 2, 0.72, 0.62, ini, MIN_PT, "FFFFFF", bold=True,
+                 align="ctr", anchor="m")
         text(sl, W - M - 5.0, y + (ch - 0.95) / 2, 3.8, 0.95, [f"**{m['name']}**", m["role"]], MIN_PT, t.ink,
              spacing=0.95, anchor="m")
         text(sl, M + 0.3, y + (ch - 0.95) / 2, W - 2 * M - 5.6, 0.95, m.get("edge", ""), MIN_PT, t.muted, anchor="m")
@@ -667,9 +694,13 @@ def build(spec, out):
     # the presentation mode, and every number the slide shows with its label (cross-slide consistency check)
     nums = metrics(spec)
     for n, (sl, s) in enumerate(zip(prs.slides, spec["slides"]), 1):
-        sl._element.cSld.set("name", json.dumps({"dlx": 1, "kind": s["kind"], "mode": spec.get("mode", "present"),
-                                                 "metrics": [m for m in nums if m["slide"] == n]},
-                                                ensure_ascii=False))
+        meta = {"dlx": 1, "kind": s["kind"], "mode": spec.get("mode", "present"),
+                "metrics": [m for m in nums if m["slide"] == n]}
+        if s["kind"] == "formula":      # qa_deck.py recomputes it
+            meta["formula"] = {"terms": [str(x["value"]) for x in s["terms"]],
+                               "ops": [""] + [OPS.get(str(x.get("op", "×")).strip(), "×") for x in s["terms"][1:]],
+                               "result": str(s["result"]["value"])}
+        sl._element.cSld.set("name", json.dumps(meta, ensure_ascii=False))
     prs.core_properties.language = "he-IL"
     prs.save(out)
     if spec.get("status") == "skeleton":

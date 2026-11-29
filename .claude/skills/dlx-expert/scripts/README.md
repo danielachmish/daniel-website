@@ -24,6 +24,7 @@
 
 | `qa_facts.py` | כל תוכנית עסקית, תמחור, מחקר, טיול או תקציב: מחשב מחדש סכומים, מע"מ, אחוזים, חודשי×12 וטבלאות; כל נתון חיצוני חייב מקור עם תאריך (FAIL עם `--final`); שאריות `[לאשר]`; מקור ישן מ-24 חודשים = WARN | `python3 qa_facts.py plan.md --final` |
 | `qa_deck.py` | כל מצגת: כותרת-מסר ולא נושא, עד 50 מילים ו-6 שורות בשקף, 24pt, הערות דובר, צעד הבא בסוף, אותו מדד באותו ערך בכל השקפים | `python3 qa_deck.py deck.pptx` (`--send` למצגת לשליחה) |
+| `delivery_gate.py` | **השער האחרון.** אין מסירה בלי `critic.json` של מבקר נפרד: ציון מעל הסף, 0 "נכשל אוטומטית", והקובץ שנמסר זהה (sha256) לקובץ שהמבקר בדק | `python3 delivery_gate.py critic.json out.pdf` (`--hash` למבקר) |
 | `selftest.sh` | **בודק את הבודקים.** אחרי כל שינוי בסקריפט בדיקה: שולח לכל בודק תוצר גרוע בכוונה (חייב להיכשל) ותוצר תקין (חייב לעבור). BROKEN = רגרסיה, GAP = חור ידוע (`REVIEW.md`) | `bash selftest.sh` (`QUICK=1` בלי אתר ושרת) |
 
 **דרישות:** ffmpeg (וידאו), Node עם Playwright (אתרים ו-HTML; axe-core רשות), LibreOffice ו-poppler (מסמכים), Python 3 (קופי) ו-openpyxl (לוח תוכן, מותקן אוטומטית אם חסר; וגם `xlsx_build.py` ו-`qa_xlsx.py`, שצריכים גם LibreOffice), ו-Node 18 ומעלה בלי תלויות (`qa_authz.mjs`). מסמכים ומצגות בעברית (`doc_build.py`, `deck_build.py`, `qa_text.py`): python-docx, python-pptx, fonttools ו-pymupdf (`pip install python-docx python-pptx fonttools pymupdf`; pymupdf לבדיקת סדר הקריאה ולהתאמה לעמוד), וגופני המסמכים (`bash templates/documents/install_fonts.sh`).

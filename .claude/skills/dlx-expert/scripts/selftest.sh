@@ -181,6 +181,17 @@ E
   kill $SRV 2>/dev/null; SRV=
 fi
 
+echo "== 9. שער המסירה (delivery_gate)"
+mkdir -p "$W/gate"; echo v1 >"$W/gate/d.pdf"
+H=$(python3 "$HERE/delivery_gate.py" --hash "$W/gate/d.pdf" | python3 -c "import json,sys;print(json.load(sys.stdin)['d.pdf'])")
+echo "{\"critic\":\"independent-subagent\",\"score\":21,\"max\":24,\"threshold\":20,\"auto_fail\":[],\"files\":{\"d.pdf\":\"$H\"}}" >"$W/gate/c.json"
+echo "{\"critic\":\"independent-subagent\",\"score\":19,\"max\":24,\"threshold\":20,\"auto_fail\":[],\"files\":{\"d.pdf\":\"$H\"}}" >"$W/gate/low.json"
+run "מסירה עם מבקר וציון מעל הסף עוברת"        pass ''              -- python3 "$HERE/delivery_gate.py" "$W/gate/c.json" "$W/gate/d.pdf"
+run "ציון מתחת לסף חוסם מסירה"                 fail 'מתחת לסף'      -- python3 "$HERE/delivery_gate.py" "$W/gate/low.json" "$W/gate/d.pdf"
+run "בלי דוח מבקר אין מסירה"                   fail 'אין דוח מבקר'  -- python3 "$HERE/delivery_gate.py" "$W/gate/none.json" "$W/gate/d.pdf"
+echo v2 >>"$W/gate/d.pdf"
+run "קובץ ששונה אחרי הביקורת חוסם מסירה"       fail 'השתנה אחרי הביקורת' -- python3 "$HERE/delivery_gate.py" "$W/gate/c.json" "$W/gate/d.pdf"
+
 echo "== 8. קריוקי (רק כשיש סביבה ופלט קיים: KARAOKE_TIMING=<...-timing-orig.json>)"
 KPY="${KARAOKE_PY:-$HOME/.venvs/karaoke/bin/python}"
 if [ -n "${KARAOKE_TIMING:-}" ] && [ -x "$KPY" ]; then

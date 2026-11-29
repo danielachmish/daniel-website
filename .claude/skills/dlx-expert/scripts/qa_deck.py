@@ -29,7 +29,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from qa_facts import nums, is_year  # noqa: E402
+from qa_facts import nums, is_year, _ev  # noqa: E402
 
 try:
     from pptx import Presentation
@@ -262,6 +262,74 @@ def check_consistency(slides):
             else "אין מדד שמופיע ביותר משקף אחד (אין מה להשוות)")
 
 
+# ---------------------------------------------------------------- layout: nothing off the slide or on the footer
+def check_bounds(prs, slides):
+    """Every shape's bounding box inside the slide; on a deck_build deck also above the footer line (the accent bar
+    "footer-bar"): a table row or a bar pushed under it is cut off or collides with the footer. Rendering alone hid
+    this (an ask slide with 4 uses, a table with 6 rows)."""
+    W_, H_ = prs.slide_width, prs.slide_height
+    tol = Emu(914400 * 0.02)
+    bad = 0
+    for s in slides:
+        foot = [x for x in s.shapes if (x.name or "").startswith("footer")]
+        foot_top = min((x.top for x in foot), default=None)
+        if foot_top is None and s.meta:          # a deck_build deck from before the bar was named: same line
+            foot_top = H_ - Emu(int(914400 * 0.42))
+        for x in s.shapes:
+            if x.left is None or x.top is None or (x.name or "").startswith("footer"):
+                continue
+            if foot_top is not None and x.top >= foot_top - tol and x.height < Emu(914400 * 0.1):
+                continue                          # the footer bar itself (unnamed in older decks)
+            l, t, r, b = x.left, x.top, x.left + x.width, x.top + x.height
+            what = clean(x.text_frame.text)[:30] if x.has_text_frame and clean(x.text_frame.text) else x.name
+            if l < -tol or t < -tol or r > W_ + tol or b > H_ + tol:
+                bad += 1
+                log("FAIL", f"שקף {s.n}: צורה יוצאת מגבולות השקף ('{what}', עד {Emu(b).inches:.2f}in מתוך "
+                            f"{Emu(H_).inches:.2f}in). לקצר / לפצל לשני שקפים")
+            elif foot_top is not None and s.meta and b > foot_top + tol:
+                bad += 1
+                log("FAIL", f"שקף {s.n}: צורה נוגעת בשורת הכותרת התחתונה ('{what}', תחתית {Emu(b).inches:.2f}in, "
+                            f"הקו ב-{Emu(foot_top).inches:.2f}in). פחות שורות או לפצל")
+    if not bad:
+        log("PASS", "כל הצורות בתוך השקף ומעל השוליים התחתונים")
+
+
+# ---------------------------------------------------------------- formula slides: recompute the arithmetic
+FORMULA_OPS = {"×": "*", "+": "+", "−": "-", "-": "-", "÷": "/"}
+
+
+def check_formulas(slides):
+    """deck_build "formula" slides store their terms, operators and result in the slide metadata: recompute them
+    (rounding to the digits shown, like qa_facts). A wrong waterfall (price − VAT − fees − materials = margin) FAILs."""
+    for s in slides:
+        f = s.meta.get("formula")
+        if not f:
+            continue
+        vals = [value_of(t) for t in f["terms"]]
+        res = value_of(f["result"])
+        if any(v is None for v in vals) or res is None:
+            continue
+        xs = [v.v / 100 if v.pct else v.v for v in vals]
+        ops = [FORMULA_OPS.get(op, "*") for op in f["ops"][1:]]
+        got = _ev(xs, ops)
+        if got is None:
+            continue
+        r = res.v / 100 if res.pct else res.v
+        # tolerance: half a unit of the last digit shown, on every term (propagated) and on the result
+        tol = (res.half / 100 if res.pct else res.half)
+        for k in range(len(xs)):
+            up = list(xs)
+            up[k] += vals[k].half / 100 if vals[k].pct else vals[k].half
+            g2 = _ev(up, ops)
+            tol += abs(g2 - got) if g2 is not None else 0
+        tol = max(tol, 0.005) + (0.02 * abs(got) if res.approx or any(t.approx for t in vals) else 0)
+        if abs(got - r) > tol + 1e-9:
+            shown = " ".join((f["ops"][k] + " " if k else "") + str(t) for k, t in enumerate(f["terms"]))
+            log("FAIL", f"שקף {s.n}: נוסחה לא מתיישבת: {shown} = {got:,.2f}, אבל כתוב {f['result']}")
+        else:
+            log("PASS", f"שקף {s.n}: הנוסחה מתיישבת ({f['result']})")
+
+
 # ---------------------------------------------------------------- checks
 def main():
     ap = argparse.ArgumentParser()
@@ -361,6 +429,9 @@ def main():
         log("PASS", f"צעד הבא בשקף {asks[-1].n}")
     # 6. numbers
     check_consistency(slides)
+    check_formulas(slides)
+    # 7. layout
+    check_bounds(prs, slides)
 
     print(f"=== qa_deck: {a.file}  ({len(slides)} slides, {mode}: {max_words} words, {min_pt:g}pt) ===")
     seen = {}
