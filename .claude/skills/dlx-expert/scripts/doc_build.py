@@ -11,7 +11,9 @@ Spec "type": cv | quote | letter | plan | itinerary   (examples: templates/docum
              times, links to book, plan B; book-now list, budget table with a computed total, safety, sources;
              "budget_b": a second budget version (own page, own computed total); "lodging": "where to sleep" page
              (options with price range + search date, a cheaper alternative); item "until" = end time, "rest": true
-             = a rest / meal / hotel-pool block that is not counted (activity hours per day are stored for qa_text:
+             = a rest / meal / hotel-pool block that is not counted; a transfer item ("transfer": true, "until" or
+             "minutes") right before a fixed departure (ferry / flight / train, or "depart": true, own "buffer_min",
+             default 30) is checked: arriving with less than the buffer = WARN in qa_text (activity hours per day are stored for qa_text:
              WARN over "max_day_hours", default 7, with kids)
   Links: any {"text", "url"} (sources, booking links, "link" on an item) becomes a clickable link in Word and the PDF
   --pdf          also render out.pdf next to the docx with LibreOffice (needs soffice + the fonts installed:
@@ -591,6 +593,8 @@ def _hours(t):
     return int(m.group(1)) + int(m.group(2)) / 60 if m else None
 
 
+DEPART = re.compile(r"טיסה|המראה|מעבורת|הפלגה|רכבת|אוטובוס בין|ferry|flight|train|boarding", re.I)
+TRANSFER = re.compile(r"נסיעה ל|מונית|הסעה|העברה ל|מטרו ל|transfer|taxi|drive to", re.I)
 REST_KIND = re.compile(r"מנוחה|ארוחת|ארוחה|בריכה במלון|במלון|צהריים במלון|rest|meal|lunch|dinner|pool", re.I)
 
 
@@ -618,8 +622,23 @@ def itinerary_meta(spec):
                 rest += dur
             else:
                 total += dur
+        # connections: a transfer leg ("transfer": true, or the next item is a fixed departure) and the departure after it
+        legs = []
+        for k in range(len(items) - 1):
+            a_, b_ = items[k], items[k + 1]
+            if b_.get("depart") or DEPART.search(str(b_.get("text", ""))) and (a_.get("transfer") or TRANSFER.search(
+                    str(a_.get("text", "")))):
+                if not (a_.get("transfer") or TRANSFER.search(str(a_.get("text", "")))):
+                    continue
+                arrive = _hours(a_.get("until"))
+                if arrive is None and a_.get("minutes") is not None:
+                    arrive = _hours(a_["time"]) + float(a_["minutes"]) / 60
+                legs.append({"transfer": str(a_.get("text", ""))[:40], "depart": str(b_.get("text", ""))[:40],
+                             "depart_at": _hours(b_["time"]), "arrive": arrive,
+                             "buffer_min": b_.get("buffer_min", 30)})
         pb = day.get("plan_b") or []
         days.append({"n": n, "title": day.get("title", ""), "start": _hours(items[0]["time"]) if items else None,
+                     "legs": legs,
                      "end_assumed": assumed, "rest_hours": round(rest, 2),
                      "hours": round(total, 2) if items else None,
                      "plan_b": pb if isinstance(pb, list) else [pb]})

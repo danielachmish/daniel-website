@@ -729,6 +729,15 @@ def check_itinerary_meta(meta):
         if hrs:
             log("PASS", f"שעות פעילות ביום: עד {max(hrs):g}" + (f" (גבול עם ילדים: {lim:g})" if it.get("kids") else ""))
     for dy in it.get("days", []):
+        for lg in dy.get("legs", []):
+            if lg.get("arrive") is None:
+                log("WARN", f"'{dy['title'][:22]}': '{lg['transfer']}' לפני '{lg['depart']}' בלי זמן הגעה (until / minutes): "
+                            "אי אפשר לבדוק שיש מרווח עד היציאה")
+            elif lg.get("depart_at") is not None and (lg["depart_at"] - lg["arrive"]) * 60 < lg.get("buffer_min", 30):
+                gap = round((lg["depart_at"] - lg["arrive"]) * 60)
+                log("WARN", f"'{dy['title'][:22]}': מגיעים ל'{lg['depart']}' {gap} דקות לפני היציאה (פחות מ-"
+                            f"{lg.get('buffer_min', 30)}): להקדים את הנסיעה או לקחת יציאה מאוחרת יותר")
+    for dy in it.get("days", []):
         txt = " ".join(str(x) for x in dy.get("plan_b", []))
         named = {int(n) for n in re.findall(r"(?:ליום|ביום|יום|day)\s+(\d+)", txt, re.I)}
         for n in sorted(named - nums):
