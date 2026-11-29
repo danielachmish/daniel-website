@@ -1,0 +1,569 @@
+{
+  "title": "עגלת קפה בחוף: 3 שנים, חודש אחרי חודש",
+  "subtitle": "דוגמה למודל של 36 חודשים עם טבלה שנתית למשקיע. כל המספרים לדוגמה: מחליפים בהנחות של הלקוח, עם מקור ותאריך",
+  "start": "2027-04-01",
+  "months": 36,
+  "total_label": "3 שנים (סה\"כ או סוף התקופה)",
+  "inputs": [
+    {
+      "section": "מכירות"
+    },
+    {
+      "name": "CupsPerDay",
+      "label": "כוסות ביום בחודש רגיל",
+      "value": 120,
+      "unit": "כוסות",
+      "format": "int",
+      "min": 0,
+      "max": 2000,
+      "note": "[לאשר: ספירת עוברים בנקודה × אחוז קונים, ראו business-strategy.md: עסק מקומי]"
+    },
+    {
+      "name": "DaysPerMonth",
+      "label": "ימי פעילות בחודש",
+      "value": 26,
+      "unit": "ימים",
+      "format": "int",
+      "min": 0,
+      "max": 31
+    },
+    {
+      "name": "Seasonality",
+      "label": "מקדם עונתיות וצמיחה (1 = חודש רגיל בשנה 1)",
+      "unit": "מקדם",
+      "format": "num",
+      "min": 0,
+      "max": 3,
+      "series": [
+        0.8,
+        0.9,
+        1.1,
+        1.25,
+        1.3,
+        1.3,
+        1.15,
+        0.95,
+        0.75,
+        0.7,
+        0.7,
+        0.75,
+        0.86,
+        0.97,
+        1.19,
+        1.35,
+        1.4,
+        1.4,
+        1.24,
+        1.03,
+        0.81,
+        0.76,
+        0.76,
+        0.81,
+        0.92,
+        1.03,
+        1.26,
+        1.44,
+        1.49,
+        1.49,
+        1.32,
+        1.09,
+        0.86,
+        0.8,
+        0.8,
+        0.86
+      ],
+      "note": "קיץ חזק, חורף חלש; שנה 2 ו-3 עם צמיחה של 8% ו-15% [לאשר]"
+    },
+    {
+      "name": "PriceInclVat",
+      "label": "מחיר ממוצע לכוס (כולל מע\"מ)",
+      "value": 16,
+      "unit": "₪",
+      "format": "money2",
+      "min": 0,
+      "max": 100
+    },
+    {
+      "name": "VatRate",
+      "label": "שיעור מע\"מ",
+      "value": 0.18,
+      "unit": "%",
+      "format": "pct",
+      "note": "18% מ-1.1.2025 (רשות המסים, נבדק 11/2026)"
+    },
+    {
+      "name": "CardShare",
+      "label": "חלק התשלומים בכרטיס",
+      "value": 0.7,
+      "unit": "%",
+      "format": "pct"
+    },
+    {
+      "name": "CardFeeRate",
+      "label": "עמלת סליקה",
+      "value": 0.015,
+      "unit": "%",
+      "format": "pct2",
+      "note": "[לאשר: מחירון הסולק]"
+    },
+    {
+      "section": "עלות לכוס"
+    },
+    {
+      "name": "CoffeeGramsPerCup",
+      "label": "קפה לכוס",
+      "value": 18,
+      "unit": "גרם",
+      "format": "num",
+      "min": 0,
+      "max": 50
+    },
+    {
+      "name": "CoffeePricePerKg",
+      "label": "מחיר קפה לקילו",
+      "value": 120,
+      "unit": "₪",
+      "format": "money2",
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "name": "GramsPerKg",
+      "label": "גרם בקילו (קבוע המרה)",
+      "value": 1000,
+      "unit": "גרם",
+      "format": "int",
+      "min": 1000,
+      "max": 1000,
+      "note": "קבוע המרת יחידות: נוסחה לא מכילה מספרים, גם לא 1000"
+    },
+    {
+      "name": "MilkPerCup",
+      "label": "חלב לכוס",
+      "value": 1.2,
+      "unit": "₪",
+      "format": "money2",
+      "min": 0,
+      "max": 20
+    },
+    {
+      "name": "CupLidPerCup",
+      "label": "כוס, מכסה ומפית",
+      "value": 0.6,
+      "unit": "₪",
+      "format": "money2",
+      "min": 0,
+      "max": 20
+    },
+    {
+      "section": "עלויות קבועות בחודש"
+    },
+    {
+      "name": "SiteFee",
+      "label": "דמי שימוש לזכיין החוף",
+      "value": 3500,
+      "unit": "₪",
+      "format": "money",
+      "min": 0,
+      "max": 100000,
+      "note": "[לאשר: לפי ההסכם עם הזכיין, והאם החוזה שלו מתיר מפעיל משנה]"
+    },
+    {
+      "name": "Insurance",
+      "label": "ביטוח",
+      "value": 250,
+      "unit": "₪",
+      "format": "money",
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "name": "Licences",
+      "label": "רישוי ואגרות (חלק חודשי)",
+      "value": 150,
+      "unit": "₪",
+      "format": "money",
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "name": "OtherFixed",
+      "label": "קופה, טלפון ושונות",
+      "value": 420,
+      "unit": "₪",
+      "format": "money",
+      "min": 0,
+      "max": 10000
+    },
+    {
+      "section": "הבעלים"
+    },
+    {
+      "name": "OwnerHoursPerDay",
+      "label": "שעות עבודה של הבעלים ביום",
+      "value": 6,
+      "unit": "שעות",
+      "format": "num",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "name": "IncomeTaxRate",
+      "label": "מס הכנסה משוער על הרווח",
+      "value": 0.1,
+      "unit": "%",
+      "format": "pct",
+      "note": "[לאשר עם רו\"ח]"
+    },
+    {
+      "name": "NIRate",
+      "label": "ביטוח לאומי ובריאות משוער",
+      "value": 0.12,
+      "unit": "%",
+      "format": "pct",
+      "note": "[לאשר עם רו\"ח]"
+    },
+    {
+      "name": "OwnerDraw",
+      "label": "משיכה חודשית של הבעלים",
+      "value": 5000,
+      "unit": "₪",
+      "format": "money",
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "section": "גיוס והקמה"
+    },
+    {
+      "name": "InvestorLoan",
+      "label": "הלוואה מהמשקיע (נכנסת לבנק בחודש הראשון)",
+      "value": 120000,
+      "unit": "₪",
+      "format": "money",
+      "min": 0,
+      "max": 10000000
+    },
+    {
+      "name": "LoanRate",
+      "label": "ריבית שנתית להלוואה",
+      "value": 0.08,
+      "unit": "%",
+      "format": "pct"
+    },
+    {
+      "name": "LoanMonths",
+      "label": "תקופת ההחזר",
+      "value": 36,
+      "unit": "חודשים",
+      "format": "int",
+      "min": 36,
+      "max": 36,
+      "note": "החזר שווה כל חודש מהחודש הראשון (שפיצר). המודל בודק שההחזרים מכסים קרן וריבית"
+    },
+    {
+      "name": "SetupCost",
+      "label": "עגלה, ציוד ורישוי (יוצא בחודש הראשון)",
+      "value": 85000,
+      "unit": "₪",
+      "format": "money",
+      "min": 0,
+      "max": 10000000
+    },
+    {
+      "name": "Tolerance",
+      "label": "סטיית עיגול מותרת בבדיקות",
+      "value": 1,
+      "unit": "₪",
+      "format": "money",
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "calcs": [
+    {
+      "section": "מכירות"
+    },
+    {
+      "name": "Cups",
+      "label": "כוסות בחודש",
+      "unit": "כוסות",
+      "format": "int",
+      "formula": "=ROUND(CupsPerDay*DaysPerMonth*{Seasonality},0)"
+    },
+    {
+      "name": "Revenue",
+      "label": "הכנסות (בלי מע\"מ)",
+      "formula": "={Cups}*PriceInclVat/(1+VatRate)"
+    },
+    {
+      "section": "עלויות"
+    },
+    {
+      "name": "CardFees",
+      "label": "עמלות סליקה",
+      "formula": "={Cups}*PriceInclVat*CardShare*CardFeeRate"
+    },
+    {
+      "name": "Materials",
+      "label": "חומרים",
+      "formula": "={Cups}*(CoffeeGramsPerCup/GramsPerKg*CoffeePricePerKg+MilkPerCup+CupLidPerCup)"
+    },
+    {
+      "name": "FixedCosts",
+      "label": "עלויות קבועות",
+      "formula": "=SiteFee+Insurance+Licences+OtherFixed"
+    },
+    {
+      "name": "TotalCosts",
+      "label": "סך העלויות",
+      "formula": "={CardFees}+{Materials}+{FixedCosts}"
+    },
+    {
+      "name": "OperatingProfit",
+      "label": "רווח תפעולי (לפני שכר בעלים, מס והלוואה)",
+      "bold": true,
+      "formula": "={Revenue}-{CardFees}-{Materials}-{FixedCosts}"
+    },
+    {
+      "section": "הבעלים והמימון"
+    },
+    {
+      "name": "OwnerTax",
+      "label": "מס וביטוח לאומי משוערים",
+      "formula": "=MAX(0,{OperatingProfit})*(IncomeTaxRate+NIRate)"
+    },
+    {
+      "name": "LoanPayment",
+      "label": "החזר הלוואה למשקיע",
+      "formula": "=PMT(LoanRate/MonthsPerYear,LoanMonths,-InvestorLoan)"
+    },
+    {
+      "name": "OwnerNet",
+      "label": "נשאר לבעלים אחרי מס והחזר (לפני משיכות)",
+      "bold": true,
+      "formula": "={OperatingProfit}-{OwnerTax}-{LoanPayment}"
+    },
+    {
+      "name": "OwnerHours",
+      "label": "שעות עבודה של הבעלים",
+      "unit": "שעות",
+      "format": "int",
+      "formula": "=OwnerHoursPerDay*DaysPerMonth"
+    },
+    {
+      "name": "PerOwnerHour",
+      "label": "לבעלים לכל שעת עבודה",
+      "format": "money2",
+      "total": "avg",
+      "formula": "=IF({OwnerHours}=0,0,{OwnerNet}/{OwnerHours})"
+    },
+    {
+      "section": "בנק"
+    },
+    {
+      "name": "CashFlow",
+      "label": "תזרים נטו (אחרי משיכות)",
+      "formula": "={OwnerNet}-OwnerDraw"
+    },
+    {
+      "name": "Cash",
+      "label": "יתרה בבנק בסוף החודש (הגיוס נכנס בחודש הראשון)",
+      "bold": true,
+      "total": "last",
+      "first": "=InvestorLoan-SetupCost+{CashFlow}",
+      "formula": "={Cash[-1]}+{CashFlow}"
+    }
+  ],
+  "outputs": {
+    "kpis": [
+      {
+        "label": "רווח תפעולי ב-3 שנים",
+        "name": "Kpi_Profit3y",
+        "formula": "={OperatingProfit:total}"
+      },
+      {
+        "label": "רווח לכוס (אחרי מע\"מ, סליקה וחומרים)",
+        "name": "Kpi_MarginPerCup",
+        "format": "money2",
+        "formula": "=PriceInclVat/(1+VatRate)-PriceInclVat*CardShare*CardFeeRate-(CoffeeGramsPerCup/GramsPerKg*CoffeePricePerKg+MilkPerCup+CupLidPerCup)"
+      },
+      {
+        "label": "כוסות ביום שמכסות את העלויות הקבועות",
+        "name": "Kpi_BreakEvenCups",
+        "format": "int",
+        "formula": "=ROUNDUP((SiteFee+Insurance+Licences+OtherFixed)/DaysPerMonth/Kpi_MarginPerCup,0)"
+      },
+      {
+        "label": "לבעלים לשעת עבודה, אחרי מס והחזר [לאשר עם רו\"ח]",
+        "name": "Kpi_PerHour",
+        "format": "money2",
+        "formula": "=IF({OwnerHours:total}=0,0,{OwnerNet:total}/{OwnerHours:total})"
+      },
+      {
+        "label": "היתרה הנמוכה בבנק (כולל הגיוס)",
+        "name": "Kpi_MinCash",
+        "formula": "=MIN({Cash:row})"
+      }
+    ],
+    "table_title": "36 חודשים",
+    "table": [
+      {
+        "label": "הכנסות (בלי מע\"מ)",
+        "ref": "Revenue"
+      },
+      {
+        "label": "רווח תפעולי",
+        "ref": "OperatingProfit",
+        "bold": true
+      },
+      {
+        "label": "נשאר לבעלים אחרי מס והחזר",
+        "ref": "OwnerNet"
+      },
+      {
+        "label": "יתרה בבנק",
+        "ref": "Cash",
+        "total": "last",
+        "bold": true
+      }
+    ],
+    "chart": {
+      "title": "יתרה בבנק, כולל הגיוס בחודש הראשון",
+      "rows": [
+        "Cash"
+      ],
+      "type": "line"
+    }
+  },
+  "annual": {
+    "title": "שנה אחרי שנה (לשקף הכספים)",
+    "rows": [
+      {
+        "label": "כוסות",
+        "ref": "Cups",
+        "format": "int",
+        "unit": "כוסות"
+      },
+      {
+        "label": "הכנסות (בלי מע\"מ)",
+        "ref": "Revenue"
+      },
+      {
+        "label": "עלויות (סליקה, חומרים, קבועות)",
+        "ref": "TotalCosts"
+      },
+      {
+        "label": "רווח תפעולי",
+        "ref": "OperatingProfit",
+        "bold": true
+      },
+      {
+        "label": "החזר למשקיע",
+        "ref": "LoanPayment"
+      },
+      {
+        "label": "נשאר לבעלים אחרי מס והחזר",
+        "ref": "OwnerNet"
+      },
+      {
+        "label": "יתרה בבנק בסוף השנה",
+        "ref": "Cash",
+        "agg": "last",
+        "bold": true
+      }
+    ]
+  },
+  "checks": [
+    {
+      "label": "כוסות = כוסות ביום × ימים × סכום העונתיות (עד עיגול של חצי כוס בחודש)",
+      "formula": "=ABS({Cups:total}-CupsPerDay*DaysPerMonth*SUM({Seasonality:row}))<=COUNT({Cups:row})"
+    },
+    {
+      "label": "הכנסות = כוסות × מחיר בלי מע\"מ",
+      "formula": "=ABS({Revenue:total}-{Cups:total}*PriceInclVat/(1+VatRate))<=Tolerance"
+    },
+    {
+      "label": "עמלות = הכנסות כולל מע\"מ × חלק הכרטיס × עמלה",
+      "formula": "=ABS({CardFees:total}-{Revenue:total}*(1+VatRate)*CardShare*CardFeeRate)<=Tolerance"
+    },
+    {
+      "label": "חומרים = כוסות × עלות לכוס",
+      "formula": "=ABS({Materials:total}-{Cups:total}*(CoffeeGramsPerCup*CoffeePricePerKg/GramsPerKg+MilkPerCup+CupLidPerCup))<=Tolerance"
+    },
+    {
+      "label": "עלויות קבועות = סכום חודשי × מספר החודשים",
+      "formula": "=ABS({FixedCosts:total}-(SiteFee+Insurance+Licences+OtherFixed)*COUNT({FixedCosts:row}))<=Tolerance"
+    },
+    {
+      "label": "סך העלויות = סליקה + חומרים + קבועות, בכל חודש",
+      "formula": "=SUMPRODUCT(ABS({TotalCosts:row}-{CardFees:row}-{Materials:row}-{FixedCosts:row}))<=Tolerance"
+    },
+    {
+      "label": "רווח תפעולי = הכנסות פחות כל העלויות",
+      "formula": "=ABS({OperatingProfit:total}-({Revenue:total}-{CardFees:total}-{Materials:total}-{FixedCosts:total}))<=Tolerance"
+    },
+    {
+      "label": "מס משוער = שיעור × רק החודשים ברווח",
+      "formula": "=ABS({OwnerTax:total}-SUMIF({OperatingProfit:row},\">0\")*(IncomeTaxRate+NIRate))<=Tolerance"
+    },
+    {
+      "label": "ההחזרים מכסים בדיוק קרן וריבית (ערך נוכחי של ההחזרים = ההלוואה)",
+      "formula": "=ABS(NPV(LoanRate/MonthsPerYear,{LoanPayment:row})-InvestorLoan)<=Tolerance"
+    },
+    {
+      "label": "נשאר לבעלים = רווח פחות מס פחות החזר",
+      "formula": "=ABS({OwnerNet:total}-({OperatingProfit:total}-{OwnerTax:total}-{LoanPayment:total}))<=Tolerance"
+    },
+    {
+      "label": "שעות הבעלים = שעות ביום × ימים × חודשים",
+      "formula": "=ABS({OwnerHours:total}-OwnerHoursPerDay*DaysPerMonth*COUNT({OwnerHours:row}))<=Tolerance"
+    },
+    {
+      "label": "לשעה × שעות = מה שנשאר לבעלים, בכל חודש",
+      "formula": "=SUMPRODUCT(ABS({PerOwnerHour:row}*{OwnerHours:row}-{OwnerNet:row}))<=Tolerance"
+    },
+    {
+      "label": "תזרים = נשאר לבעלים פחות משיכות",
+      "formula": "=ABS({CashFlow:total}-({OwnerNet:total}-OwnerDraw*COUNT({CashFlow:row})))<=Tolerance"
+    },
+    {
+      "label": "יתרה בסוף = גיוס − הקמה + כל התזרים (הגיוס הוא יתרת הפתיחה)",
+      "formula": "=ABS({Cash:last}-(InvestorLoan-SetupCost+{CashFlow:total}))<=Tolerance"
+    },
+    {
+      "label": "כל יתרה = הקודמת + תזרים החודש",
+      "formula": "=SUMPRODUCT(ABS({Cash:tail}-{Cash:head}-{CashFlow:tail}))<=Tolerance"
+    },
+    {
+      "label": "מדד: רווח 3 שנים",
+      "formula": "=ABS(Kpi_Profit3y-({Revenue:total}-{TotalCosts:total}))<=Tolerance"
+    },
+    {
+      "label": "מדד: רווח לכוס × כוסות = הכנסות פחות סליקה וחומרים",
+      "formula": "=ABS(Kpi_MarginPerCup*{Cups:total}-({Revenue:total}-{CardFees:total}-{Materials:total}))<=Tolerance"
+    },
+    {
+      "label": "מדד: נקודת איזון מספיקה, ואחת פחות כבר לא",
+      "formula": "=AND(Kpi_BreakEvenCups*DaysPerMonth*Kpi_MarginPerCup>=(SiteFee+Insurance+Licences+OtherFixed),(Kpi_BreakEvenCups-1)*DaysPerMonth*Kpi_MarginPerCup<(SiteFee+Insurance+Licences+OtherFixed))"
+    },
+    {
+      "label": "מדד: לשעה × כל השעות = מה שנשאר לבעלים",
+      "formula": "=ABS(Kpi_PerHour*{OwnerHours:total}-{OwnerNet:total})<=Tolerance"
+    },
+    {
+      "label": "מדד: היתרה הנמוכה היא באמת הנמוכה",
+      "formula": "=AND(COUNTIF({Cash:row},\"<\"&Kpi_MinCash)=0,COUNTIF({Cash:row},Kpi_MinCash)>=1)"
+    },
+    {
+      "label": "טבלת 36 החודשים בתוצאות = החישובים",
+      "formula": "=SUMPRODUCT(ABS({Out_Revenue:row}-{Revenue:row}))+SUMPRODUCT(ABS({Out_OperatingProfit:row}-{OperatingProfit:row}))+SUMPRODUCT(ABS({Out_OwnerNet:row}-{OwnerNet:row}))+SUMPRODUCT(ABS({Out_Cash:row}-{Cash:row}))<=Tolerance"
+    }
+  ],
+  "howto": [
+    "1. משנים רק תאים צהובים בלשונית 'הנחות'. כל השאר מחושב.",
+    "2. הטבלה השנתית בלשונית 'תוצאות' היא שקף הכספים למשקיע: הגיוס נכנס כיתרת פתיחה, ההחזר יוצא כל חודש.",
+    "3. 'לבעלים לשעת עבודה' הוא אחרי מס, ביטוח לאומי והחזר משוערים: לאמת עם רואה חשבון.",
+    "4. בשורת 'בדיקות תקינות' חייב להופיע '✔ הכל תקין'. אחרת לא מחליטים לפי המספרים."
+  ]
+}

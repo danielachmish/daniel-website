@@ -421,6 +421,15 @@ class Builder:
         self.title(ws, self.spec.get("title", "מודל"))
         ws.cell(row=2, column=1, value=self.spec.get("subtitle", "")).font = SUB_FONT
         r = 4
+        # model-integrity line at the top (row 3): the first thing seen, also on a phone (qa_xlsx.py warns otherwise)
+        ws.cell(row=3, column=1, value="בדיקות תקינות של המודל").font = TOTAL_FONT
+        bad = "✖ יש בעיה במודל: לא להחליט לפי המספרים" if self.personal else "✖ יש בעיה, ראה לשונית בדיקות"
+        # IFERROR: a check that itself errors (#VALUE!) must still show "✖", never an error code on the dashboard
+        c = ws.cell(row=3, column=TOTAL_COL, value=f'=IFERROR(IF(QA_AllChecks,"✔ הכל תקין","{bad}"),"{bad}")')
+        c.font = Font(name=FONT, bold=True, size=14)
+        ws.conditional_formatting.add("C3", FormulaRule(formula=["IFERROR(QA_AllChecks,FALSE)"], font=Font(color="006100", bold=True)))
+        ws.conditional_formatting.add("C3", FormulaRule(formula=["NOT(IFERROR(QA_AllChecks,FALSE))"], font=Font(color="C00000", bold=True)))
+        ws.row_dimensions[3].height = 24
         self.section(ws, r, "השורה התחתונה", 3)
         r += 1
         deferred = []
@@ -448,14 +457,7 @@ class Builder:
                 ws.cell(row=r, column=FIRST_PERIOD_COL, value=k["note"]).font = NOTE_FONT
             ws.row_dimensions[r].height = 24
             r += 1
-        # model-integrity line, always visible on the dashboard
         r += 1
-        ws.cell(row=r, column=1, value="בדיקות תקינות של המודל").font = TOTAL_FONT
-        c = ws.cell(row=r, column=TOTAL_COL, value='=IF(QA_AllChecks,"✔ הכל תקין","✖ יש בעיה, ראה לשונית בדיקות")')
-        c.font = TOTAL_FONT
-        ok_row = r
-        ws.conditional_formatting.add(f"C{ok_row}", FormulaRule(formula=["QA_AllChecks"], font=Font(color="006100", bold=True)))
-        ws.conditional_formatting.add(f"C{ok_row}", FormulaRule(formula=["NOT(QA_AllChecks)"], font=Font(color="C00000", bold=True)))
         r += 2
         table = out.get("table", [])
         if table:

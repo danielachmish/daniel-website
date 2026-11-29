@@ -323,7 +323,8 @@ def style_sig(c):
 def refs_in(f, here):
     """Yield (sheet, coord) for simple single-cell refs (ranges are skipped)."""
     s = re.sub(r'"[^"]*"', '""', f)
-    for m in re.finditer(r"(?<![\d.])(?:'((?:[^']|'')+)'|([A-Za-z_][\w.]*))?!?(\$?[A-Z]{1,3}\$?\d+)(?![\d:(])", s):
+    # the sheet part must end in "!": otherwise "AB10" parsed as sheet "A" + cell "B10" (36-month models reach AA+)
+    for m in re.finditer(r"(?<![\w.$])(?:(?:'((?:[^']|'')+)'|([A-Za-z_][\w.]*))!)?(\$?[A-Z]{1,3}\$?\d+)(?![\d:(\w])", s):
         full = m.group(0)
         if ":" in s[max(0, m.start() - 1):m.start()]:
             continue
@@ -498,7 +499,7 @@ def main():
                     if bad:
                         hard.append(f"{ws.title}!{c.coordinate} {f[:80]}  <- {', '.join(sorted(set(bad)))}")
                     up = f.upper()
-                    if re.search(r"\bIFERROR\(|\bIFNA\(", up):
+                    if re.search(r"\bIFERROR\(|\bIFNA\(", up) and "QA_ALLCHECKS" not in up:   # status line: an error shows "✖"
                         iferr.append(f"{ws.title}!{c.coordinate}")
                     rowmap.setdefault((ws.title, c.row), []).append((c.column, r1c1(f, c.row, c.column), f, c.coordinate))
                     if re.search(r"\b(OFFSET|INDIRECT)\(", up):
@@ -873,6 +874,18 @@ def main():
                     fmt_bad.append(f"{ws.title}!{c.coordinate} '{c.number_format}' divides the number by 1,000 for display")
     (F(f"{len(fmt_bad)} cell(s) with a format that hides the sign or scale: " + " | ".join(fmt_bad[:5])) if fmt_bad
      else P("number formats show every sign and scale"))
+
+    # ---- phone: Google Sheets / Excel on a phone open the first sheet at ~6 columns x ~15 rows ----
+    dash = next((w for w in wf.worksheets if w.sheet_state == "visible"), None)
+    if dash is not None:
+        status = [c for r_ in dash.iter_rows() for c in r_ if isinstance(c.value, str) and "QA_ALLCHECKS" in c.value.upper()]
+        if status and (status[0].row > 15 or status[0].column > 6):
+            W(f"the model status cell ({dash.title}!{status[0].coordinate}) is not on the first phone screen (rows 1-15, "
+              "columns A-F): move it to the top")
+        top_cols = {c.column for r_ in dash.iter_rows(min_row=1, max_row=15) for c in r_ if c.value is not None}
+        if top_cols and max(top_cols) > 8:
+            W(f"the first screen of '{dash.title}' uses {max(top_cols)} columns: on a phone only ~6 show. Keep the "
+              "dashboard's top part (status, key numbers) in columns A-F, wide tables further down")
 
     # ---- an input whose format rounds what was typed (0.015 shown as "1.5%" is fine, "0.02" or "2%" is not) ----
     rounded = []

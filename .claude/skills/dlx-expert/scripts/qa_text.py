@@ -26,6 +26,11 @@ Checks (FAIL unless marked WARN):
           (אחריות)
   letter  no self-incriminating phrasing ("טעות בתום לב", "לא שמתי לב"...); appeal must state the deadline basis
           (229); numbered fact paragraphs without an annex reference (WARN)
+  plan    (business plan / one-pager / research plan) and itinerary: external numbers need a sources section (FAIL);
+          a web address that is not a clickable link (WARN); a heading alone at the bottom of a page (FAIL); a last
+          page under 40% (FAIL, plan with 2+ pages; an itinerary has one page per day); itinerary: plan B per day (WARN);
+          no items table is required (that is the quote check)
+  pdf     a time broken across lines ("מ-9:" / "00"); "([9])" nested brackets in Hebrew (FAIL)
   cv      pages <= 2 (FAIL), 2 pages = WARN for under ~10 years experience; at least one number in bullets;
           text under 10pt (FAIL); bullets that do not open with a verb (WARN); page under 80% full (WARN)
   pptx    every run >= --min-pt (default 24; shapes named footer-* exempt); text overflowing its box (measured
@@ -313,6 +318,55 @@ def check_quote(doc, texts):
             log("FAIL", f"חסר בהצעה: {label}")
 
 
+def check_plan(doc, texts, pdf, kind):
+    """plan / itinerary: a sources section whenever the text holds external numbers; a source with a web address
+    must be a clickable link; no heading left alone at the bottom of a page; itinerary: plan B for every day."""
+    import qa_facts as QF
+    from docx.oxml.ns import qn
+    ext = [t for t in texts if QF.EXTERNAL.search(t) and any(not QF.is_year(n) for n in QF.nums(QF.clean(t)))
+           and not QF.OWN.search(t)]
+    has_src = any(QF.SRC_HEAD_LINE.match(QF.clean(t)) for t in texts)
+    if (ext or SOURCES) and not has_src:
+        log("FAIL", f"{len(ext)} נתונים חיצוניים ואין פרק 'מקורות' (למשל: '{ext[0][:40] if ext else ''}'). "
+                    "spec \"sources\" עם קישור ותאריך לכל נתון")
+    elif ext or SOURCES:
+        log("PASS", "יש פרק מקורות")
+    no_link = []
+    for p in docx_paras(doc):
+        t = p.text
+        if QF.URL.search(t) and p._p.find(qn("w:hyperlink")) is None:
+            no_link.append(t.strip()[:50])
+    if no_link:
+        log("WARN", f"{len(no_link)} כתובות אתר שאינן קישור לחיץ (במסמך ובטלפון לוחצים עליהן): '{no_link[0]}'. "
+                    "\"url\" במקור / \"link\": {\"text\", \"url\"} בפריט")
+    if kind == "itinerary":
+        days = [t for t in texts if re.match(r"^\s*יום\s+\d", t)]
+        if days and sum(1 for t in texts if t.strip() == "תוכנית ב") < len(days):
+            log("WARN", f"{len(days)} ימים ופחות תיבות 'תוכנית ב': לכל יום תוכנית ב (גשם, עיכוב, ילד עייף) ומה קורה לכרטיסים המתוזמנים")
+    if not pdf:
+        return
+    try:
+        import pymupdf
+    except ImportError:
+        return
+    d = pymupdf.open(pdf)
+    sizes = sorted(sp["size"] for pg in d for b in pg.get_text("dict")["blocks"] for ln in b.get("lines", [])
+                   for sp in ln["spans"] if sp["text"].strip())
+    body = sizes[len(sizes) // 2] if sizes else 10.5
+    for i, pg in enumerate(d, 1):
+        if i == len(d):
+            break
+        lines = [ln for b in pg.get_text("dict")["blocks"] for ln in b.get("lines", [])
+                 if any(sp["text"].strip() for sp in ln["spans"]) and ln["bbox"][3] < pg.rect.height * 0.94]
+        if not lines:
+            continue
+        last = max(lines, key=lambda ln: ln["bbox"][3])
+        sps = [sp for sp in last["spans"] if sp["text"].strip()]
+        if sps and all(sp["flags"] & 16 for sp in sps) and max(sp["size"] for sp in sps) >= body * 1.05:
+            log("FAIL", f"כותרת יתומה בתחתית עמוד {i}: '{''.join(sp['text'] for sp in sps)[:40]}'. הכותרת עוברת לעמוד "
+                        "הבא עם הטקסט שלה")
+
+
 def check_cv(texts, pages):
     if pages:
         if pages > 2:
@@ -524,6 +578,7 @@ def check_visual(pdf, source_texts):
             return
     src = norm("".join(source_texts))
     bad, checked = [], 0
+    bad_time, prev_time_cut = [], {}
     doc = pymupdf.open(pdf)
     for pi, page in enumerate(doc, 1):
         rows = {}
@@ -546,6 +601,14 @@ def check_visual(pdf, source_texts):
             segs.append(cur)
             for seg in segs:
                 vis = "".join(seg).replace("\u00a0", " ").replace("\u2060", "")
+                ro_line = reading_order(vis).strip() if has_hebrew(vis) else vis.strip()
+                # a time broken at the end of a line ("מ-9:0" / "9:" and "0" on the next line): seen only by eye before
+                cut = r"(?<![\d:])(?:\d{1,2}:\d?|:\d{1,2})"        # digits on one side of the colon only
+                if re.search(cut + r"$", ro_line) or re.search(cut + r"$", vis.strip()) or \
+                        re.match(cut + r"(?![\d:])", vis.strip()) or \
+                        (re.match(r"^\d{1,2}(?=\s|$)", ro_line) and prev_time_cut.get(pi)):
+                    bad_time.append((pi, ro_line[-30:]))
+                prev_time_cut[pi] = bool(re.search(r"\d{1,2}:$", ro_line))
                 if has_hebrew(vis) and re.search(r"(?:^|\s)[ובכלמהש]{1,3}-$", reading_order(vis).strip()):
                     bad.append((pi, "שורה שנגמרת בקידומת ומקף: " + reading_order(vis).strip()[-30:]))
                 if not has_hebrew(vis) or not re.search(r"[A-Za-z0-9]", vis):
@@ -555,6 +618,8 @@ def check_visual(pdf, source_texts):
                 if ro and ro not in src:
                     bad.append((pi, reading_order(vis).strip()))
 
+    for pi, t in bad_time[:4]:
+        log("FAIL", f"שעה שנשברה בין שורות (עמוד {pi}): '...{t}'. מדביקים: 9:00 עם רווח שלא נשבר, או תא רחב יותר")
     for pi, t in bad[:8]:
         hint = " (טווח שנשבר בין שורות: בתא צר כותבים 'עד 4' במקום '1–4')" if re.search(r"\d\s*–\)?$|\(–\d", t) else ""
         log("FAIL", f"סדר קריאה שבור ברינדור (עמוד {pi}): '{t[:70]}'{hint}")
@@ -640,17 +705,26 @@ def main():
     if ext == "docx":
         doc, texts = check_docx(ARGS.file)
         full = "\n".join(texts)
-        kind = kind or ("quote" if "הצעת מחיר" in full else "doc")
+        if not kind:
+            kind = read_meta(ARGS.file).get("type")          # doc_build.py stores the spec type
+        if not kind:
+            # a quote only when it looks like one (title + an items table), never by default: a plan that mentions
+            # "הצעת מחיר" used to FAIL as a quote with "no items table"
+            items_table = any(any("כמות" in c.text for c in t.rows[0].cells) for t in doc.tables if t.rows)
+            kind = "quote" if ("הצעת מחיר" in "\n".join(texts[:8]) and items_table) else "doc"
+            log("WARN", f"סוג המסמך לא צוין: נבדק כ-'{kind}'. לבדיקה מלאה: --type cv|quote|letter|plan|itinerary")
         check_text(texts, kind)
         check_docx_kind(doc, texts, kind)
         if kind == "quote":
             check_quote(doc, texts)
         if kind == "cv":
             check_cv(texts, pages)
+        if kind in ("plan", "itinerary"):
+            check_plan(doc, texts, pdf, kind)
         if pdf and not LTR_DOC:          # an English (LTR) document: Hebrew reading-order rules don't apply
             check_visual(pdf, texts)
             fill = page_fill(pdf)
-            if fill is not None and pages and pages > 1 and fill < 0.4:
+            if fill is not None and pages and pages > 1 and fill < 0.4 and kind != "itinerary":   # a day per page
                 log("FAIL", f"העמוד האחרון מלא רק {fill:.0%}: לאזן (לדחוס או להעביר תוכן), לא להשאיר עמוד חצי ריק")
             if fill is not None and kind == "cv" and pages == 1 and fill < 0.8:
                 log("WARN", f"קורות החיים ממלאים {fill:.0%} מהעמוד: להגדיל גופן/מרווחים (doc_build עושה fit אוטומטי)")

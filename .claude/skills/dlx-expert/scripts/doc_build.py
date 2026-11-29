@@ -4,7 +4,12 @@
 Usage:
   python3 doc_build.py spec.json out.docx|out_dir/ [--pdf] [--safe-fonts]
 
-Spec "type": cv | quote | letter   (examples: templates/documents/examples/*.json)
+Spec "type": cv | quote | letter | plan | itinerary   (examples: templates/documents/examples/*.json)
+  plan       business plan / one-pager / research plan: title block, 5-line summary, KPI strip, sections (text, bullets,
+             callout, tables whose total row is computed here), next step, numbered sources with links (A4)
+  itinerary  a trip / event plan read on a PHONE: A5 pages, 11.5pt body, each day on its own page (a "card") with
+             times, links to book, plan B; book-now list, budget table with a computed total, safety, sources
+  Links: any {"text", "url"} (sources, booking links, "link" on an item) becomes a clickable link in Word and the PDF
   --pdf          also render out.pdf next to the docx with LibreOffice (needs soffice + the fonts installed:
                  bash templates/documents/install_fonts.sh) AND fit it: a CV scales up to fill its page (body
                  never under 10.5pt), other documents never end on a half-empty page (needs pymupdf)
@@ -324,6 +329,7 @@ def set_sources(d, spec):
     from docx.opc.packuri import PackURI
     from docx.opc.part import Part
     meta = {k: spec[k] for k in ("sources", "supplied") if spec.get(k)}
+    meta["type"] = spec.get("type")          # qa_text.py / qa_doc.sh take the document type from here
     # a custom XML part, not core_properties.comments (capped at 255 characters: 3 sources crashed the build)
     store_meta(d, meta, lambda n, ct, blob, pkg: Part(PackURI(n), ct, blob, pkg))
 
@@ -333,6 +339,222 @@ DEFAULT_CANCEL = ("ביטול: כל צד יכול לבטל בהודעה בכתב
 LEGAL_DISCLAIMER = ("זה לא ייעוץ משפטי. המכתב הוא טיוטה שהוכנה לפי המידע שמסרת. לפני הגשה, ובמיוחד כשיש סכום גבוה, "
                     "נקודות, או כשהבקשה נדחית ושוקלים בקשה להישפט, כדאי להתייעץ עם עו\"ד בתחום (או לפנות לסיוע "
                     "המשפטי של משרד המשפטים אם יש זכאות).")
+
+
+def add_link(p, text, url, size=10.5, color=None, bold=False):
+    """A real clickable hyperlink (Word and the LibreOffice PDF): w:hyperlink with an external relationship."""
+    color = color or BRAND
+    rid = p.part.relate_to(url, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+                           is_external=True)
+    h = OxmlElement("w:hyperlink")
+    h.set(qn("r:id"), rid)
+    for chunk, rtl in (script_chunks(bidi_fix(text)) if has_hebrew(text) else [(text, False)]):
+        r = p.add_run(chunk)
+        style_run(r, size=size, bold=bold, color=color, rtl=rtl and has_hebrew(text))
+        r.font.underline = True
+        h.append(r._r)
+    p._p.append(h)
+    return p
+
+
+def rich_line(container, item, size=10.5, after=3, color=INK, bold=False, line=1.25, keep_next=False):
+    """A paragraph from a string, or {"text", "link": {"text", "url"}} / {"text", "url"}: text then a clickable link."""
+    if isinstance(item, str):
+        return para(container, item, size=size, after=after, color=color, bold=bold, line=line, keep_next=keep_next)
+    p = para(container, item.get("text", ""), size=size, after=after, color=color, bold=bold, line=line,
+             keep_next=keep_next)
+    lk = item.get("link") or ({"text": item["url"], "url": item["url"]} if item.get("url") else None)
+    if lk:
+        if item.get("text"):
+            style_run(p.add_run("\u200f · \u200f"), size=size, color=MUTED)
+        add_link(p, lk.get("text") or lk["url"], lk["url"], size=size)
+    return p
+
+
+def _num_of(v):
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    m = re.fullmatch(r"\s*[₪$€]?\s*(-?[\d,]+(?:\.\d+)?)\s*[₪$€]?\s*", str(v))
+    return float(m.group(1).replace(",", "")) if m else None
+
+
+def data_table(d, tb, brand, size=10, width_cm=17.0):
+    """columns + rows; numbers (or "₪1,200" strings) in "money" columns are formatted; "total": true adds a total
+    row COMPUTED here (sum of every numeric column), so the document can never show a sum that does not add up."""
+    cols, rows = tb["columns"], [list(r) for r in tb["rows"]]
+    money = set(tb.get("money", []))
+    cur = tb.get("currency", "₪")
+    def fmt(j, v):
+        x = _num_of(v)
+        if x is None or j == 0:
+            return str(v)
+        if j in money:            # same convention as ils(): "1,200 ₪" / "720 €"
+            return f"{x:,.0f} {cur}" if x == int(x) else f"{x:,.2f} {cur}"
+        return f"{x:,.0f}" if x == int(x) else f"{x:,.2f}"
+    if tb.get("total"):
+        tot = [tb.get("total_label", "סה\"כ")]
+        for j in range(1, len(cols)):
+            vals = [_num_of(r[j]) for r in rows if j < len(r)]
+            tot.append(sum(v for v in vals if v is not None) if any(v is not None for v in vals) and
+                       all(v is not None or not str(r[j]).strip() for v, r in zip(vals, rows)) else "")
+        rows.append(tot)
+    t = d.add_table(rows=1, cols=len(cols))
+    table_rtl(t)
+    table_borders(t, color=RULE)
+    cell_margins(t)
+    for i, h in enumerate(cols):
+        c = t.rows[0].cells[i]
+        cell_fill(c, brand)
+        cell_text(c, h, size=size, bold=True, color="FFFFFF", align=None if i == 0 else "center")
+    for ri, r in enumerate(rows):
+        last = tb.get("total") and ri == len(rows) - 1
+        cells = t.add_row().cells
+        for j in range(len(cols)):
+            v = r[j] if j < len(r) else ""
+            if last:
+                cell_fill(cells[j], PANEL)
+            cell_text(cells[j], fmt(j, v) if v != "" else "", size=size, bold=bool(last) or j == 0,
+                      align=None if j == 0 else "center")
+    w0 = tb.get("first_col_cm", width_cm * 0.38)
+    col_widths(t, [w0] + [(width_cm - w0) / (len(cols) - 1)] * (len(cols) - 1))
+    rows_keep(t)
+    para(d, "", after=2)
+    return t
+
+
+def kpi_strip(d, kpis, brand, width_cm=17.0):
+    """Up to 4 key numbers in one row: big value, short label. A value that is not real yet is shown as missing."""
+    t = d.add_table(rows=1, cols=len(kpis))
+    table_rtl(t)
+    table_borders(t, inside_h=False)
+    cell_margins(t, top=110, bottom=110, start=120, end=120)
+    for i, k in enumerate(kpis):
+        c = t.rows[0].cells[i]
+        cell_fill(c, PANEL)
+        missing = not str(k.get("value", "")).strip() or "[לאשר" in str(k.get("value"))
+        cell_text(c, str(k.get("value") or "[לאשר]"), size=17 if not missing else 12, bold=True,
+                  color=brand if not missing else MUTED, font=FONT_HEAD, align="center")
+        para(c, k["label"], size=9.5, color=MUTED, align="center", after=0)
+    col_widths(t, [width_cm / len(kpis)] * len(kpis))
+    para(d, "", after=4)
+
+
+def sources_list(d, spec, brand, size=9.5, title="מקורות"):
+    """Numbered sources, each with its date and a clickable link when there is a URL."""
+    src = [x for x in spec.get("sources", []) if x.get("source") or x.get("url")]
+    if not src:
+        return
+    section_title(d, title, brand)
+    for i, x in enumerate(src, 1):
+        p = para(d, f"{i}. {x.get('claim', '')}" + (": " if x.get("claim") else "") + x.get("source", ""),
+                 size=size, color=MUTED, after=2, line=1.2)
+        if x.get("url"):          # RLM · RLM: the Latin link never joins the date before it into one LTR run
+            style_run(p.add_run("\u200f · \u200f"), size=size, color=MUTED)
+            add_link(p, x.get("link_text") or re.sub(r"^https?://(www\.)?", "", x["url"]).split("/")[0], x["url"], size=size)
+
+
+def build_plan(spec, out):
+    """Business plan / one-pager / research plan: what the reader decides is on page 1 (summary + KPI strip)."""
+    brand = spec.get("brand", {}).get("color", BRAND)
+    d = new_doc(margins_cm=(1.8, 1.8, 2.0, 2.0))
+    para(d, spec["title"], size=22, bold=True, font=FONT_HEAD, after=0, line=1.05)
+    if spec.get("subtitle"):
+        para(d, spec["subtitle"], size=12, color=brand, bold=True, font=FONT_HEAD, after=2)
+    meta = " · ".join(x for x in (spec.get("date"), spec.get("author"), spec.get("status_label")) if x)
+    p = para(d, meta, size=9.5, color=MUTED, after=8)
+    border(p, "bottom", color=brand, sz=12, space=4)
+    if spec.get("summary"):
+        panel(d, spec.get("summary_title", "בקצרה"), spec["summary"], brand, size=10.5)
+    if spec.get("kpis"):
+        kpi_strip(d, spec["kpis"][:4], brand)
+    for sec in spec.get("sections", []):
+        section_title(d, sec["title"], brand)
+        for x in sec.get("paragraphs", []):
+            rich_line(d, x, size=10.5, after=4)
+        if sec.get("bullets"):
+            bullets(d, sec["bullets"], brand)
+        if sec.get("table"):
+            data_table(d, sec["table"], brand)
+        if sec.get("callout"):
+            panel(d, sec.get("callout_title", "המשמעות"), [sec["callout"]] if isinstance(sec["callout"], str)
+                  else sec["callout"], brand)
+    if spec.get("next_step"):
+        section_title(d, "הצעד הבא", brand)
+        para(d, spec["next_step"], size=11, bold=True, color=brand, after=4)
+    sources_list(d, spec, brand)
+    if spec.get("footer"):
+        footer_note(d, spec["footer"])
+    set_sources(d, spec)
+    d.save(out)
+
+
+def build_itinerary(spec, out):
+    """A trip the family opens on a phone: A5 pages (a PDF page fills the phone screen), 11.5pt body, one page per
+    day with times, links and plan B. The overview (summary, book now, budget) comes first."""
+    brand = spec.get("brand", {}).get("color", "0F6E6E")
+    d = new_doc(margins_cm=(1.2, 1.2, 1.3, 1.3))
+    sec = d.sections[0]
+    sec.page_height, sec.page_width = Cm(21.0), Cm(14.8)
+    W_ = 14.8 - 2.6
+    base = 11.5
+    para(d, spec["title"], size=20, bold=True, font=FONT_HEAD, after=0, line=1.05)
+    meta = " · ".join(x for x in (spec.get("dates"), spec.get("travellers")) if x)
+    p = para(d, meta, size=10.5, color=MUTED, after=6)
+    border(p, "bottom", color=brand, sz=12, space=4)
+    if spec.get("summary"):
+        panel_w(d, "בקצרה", spec["summary"], brand, W_, base)
+    if spec.get("book_now"):
+        section_title(d, "להזמין עכשיו (לפי הסדר)", brand, size=13)
+        for i, b in enumerate(spec["book_now"], 1):
+            item = dict(b, text=f"{i}. **{b['what']}**" + (f" · {b['when']}" if b.get("when") else "") +
+                        (f" · {b['price']}" if b.get("price") else ""))
+            rich_line(d, item, size=base, after=4)
+    if spec.get("budget"):
+        section_title(d, spec["budget"].get("title", "תקציב"), brand, size=13)
+        data_table(d, spec["budget"], brand, size=10.5, width_cm=W_)
+    for day in spec.get("days", []):
+        h = para(d, day["title"], size=15, bold=True, font=FONT_HEAD, color=brand, after=4, keep_next=True)
+        h.paragraph_format.page_break_before = True
+        border(h, "bottom", color=brand, sz=8, space=2)
+        if day.get("summary"):
+            para(d, day["summary"], size=base, color=MUTED, after=6)
+        t = d.add_table(rows=0, cols=2)
+        table_rtl(t)
+        table_borders(t, color=RULE)
+        cell_margins(t, top=70, bottom=70)
+        for it in day.get("items", []):
+            r = t.add_row().cells
+            cell_text(r[0], it.get("time", ""), size=base, bold=True, color=brand, align="center")
+            r[1].paragraphs[0]._p.getparent().remove(r[1].paragraphs[0]._p)
+            rich_line(r[1], it, size=base, after=0, line=1.2)
+            if it.get("note"):
+                para(r[1], it["note"], size=10, color=MUTED, after=0)
+        col_widths(t, [2.0, W_ - 2.0])
+        rows_keep(t, header=False)
+        if day.get("plan_b"):
+            panel_w(d, "תוכנית ב", day["plan_b"] if isinstance(day["plan_b"], list) else [day["plan_b"]], brand, W_, base)
+    if spec.get("safety"):
+        h = section_title(d, "בטיחות ומספרי חירום", brand, size=13)
+        h.paragraph_format.page_break_before = True
+        for x in spec["safety"]:
+            rich_line(d, x, size=base, after=3)
+    sources_list(d, spec, brand, size=10)
+    set_sources(d, spec)
+    d.save(out)
+
+
+def panel_w(d, label, lines, brand, width_cm, size):
+    t = d.add_table(rows=1, cols=1)
+    table_rtl(t)
+    table_borders(t, inside_h=False)
+    cell_margins(t, top=90, bottom=90, start=140, end=140)
+    col_widths(t, [width_cm])
+    c = t.rows[0].cells[0]
+    cell_fill(c, PANEL)
+    cell_text(c, label, size=size - 1.5, bold=True, color=brand)
+    for ln in lines:
+        rich_line(c, ln, size=size, after=1, line=1.2)
+    para(d, "", after=2)
 
 
 # ---------------------------------------------------------------- CV (1 page, ATS-safe: single column, no tables)
@@ -674,6 +896,8 @@ def suggested_name(spec):
         return f"הצעת-מחיר-{clean(spec['number'])}-{clean(spec['client']['name'])}-{clean(spec['dealer']['name'])}"
     if spec["type"] == "cv":
         return (f"CV-{clean(spec['name'])}" if spec.get("lang") == "en" else f"קורות-חיים-{clean(spec['name'])}")
+    if spec["type"] in ("plan", "itinerary"):
+        return clean(spec["title"])
     return f"{clean(spec['subject'])}-{clean(spec['sender']['name'])}"
 
 
@@ -681,7 +905,8 @@ PLACEHOLDER_RE = re.compile(r"\[[^\]]*\]")
 def build(spec, out, scale):
     global SCALE
     SCALE = scale
-    {"cv": build_cv, "quote": build_quote, "letter": build_letter}[spec["type"]](spec, out)
+    {"cv": build_cv, "quote": build_quote, "letter": build_letter, "plan": build_plan,
+     "itinerary": build_itinerary}[spec["type"]](spec, out)
 
 
 def fit(spec, out):
@@ -702,6 +927,8 @@ def fit(spec, out):
         pages, fill = run(best)
         return best, pages, fill
     pages, fill = run(1.0)
+    if spec["type"] == "itinerary":        # one page per day by design: a short last day is not a layout fault
+        return 1.0, pages, fill
     if pages > 1 and fill is not None and fill < 0.4:
         for sc in (0.97, 0.95):            # never below 95%: body text stays readable
             p2, f2 = run(sc)

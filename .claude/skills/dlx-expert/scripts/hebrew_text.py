@@ -123,6 +123,8 @@ def bidi_problems(s: str):
         out.append(("מספר אחרי מילה לועזית ונקודה, בלי RLM (המספר נדבק למילה הלועזית)", m.group(0)))
     for m in re.finditer(r"[A-Za-z]%(?!‎)", s):
         out.append(("אחוז אחרי אות לועזית בלי LRM (יוצג %X)", m.group(0)))
+    for m in re.finditer(r"\(\s*\[[^\]]{0,12}\]\s*\)|\[\s*\([^)]{0,12}\)\s*\]", s):
+        out.append(("סוגריים מרובעים בתוך עגולים בטקסט עברי (מוצגים הפוך ב-PDF): כותבים (מקור 9)", m.group(0)))
     if s.count("(") != s.count(")"):
         out.append(("סוגריים לא מאוזנים", s[:40]))
     return out

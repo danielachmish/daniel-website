@@ -3,7 +3,9 @@
 # Mandatory document QA before delivery: render every page/slide to an image so you can LOOK at it.
 # Produces full-size PNGs, phone-width (360px) PNGs, a contact sheet, and prints the page count.
 # For .docx/.pptx it then runs qa_text.py on the source (extra flags via QA_TEXT_ARGS, e.g.
-# QA_TEXT_ARGS="--type cv") and exits 1 if it reports any FAIL.
+# QA_TEXT_ARGS="--type cv") and exits 1 if it reports any FAIL. Without --type the type comes from the file
+# (doc_build.py stores cv / quote / letter / plan / itinerary) or the file is checked as a generic document.
+# Each run first deletes its own earlier renders in out_dir (pages/, phone/, contact_sheet.png).
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -63,6 +65,8 @@ have pdftoppm || { echo "ERROR: pdftoppm (poppler-utils) not installed - cannot 
 PAGES=""
 have pdfinfo && PAGES=$(pdfinfo "$PDF" 2>/dev/null | awk '/^Pages:/{print $2}')
 echo "Rendering pages..."
+# clear OUR OWN renders from an earlier run (a 3-page draft left page-3.png next to today's 1-page file); nothing else
+rm -f "$OUT"/pages/page-*.png "$OUT"/phone/page-*_360w.png "$OUT/contact_sheet.png"
 pdftoppm -r 110 -png "$PDF" "$OUT/pages/page"
 mapfile -t IMGS < <(ls "$OUT"/pages/page-*.png | sort -V)
 [[ -z "$PAGES" ]] && PAGES=${#IMGS[@]}
@@ -97,6 +101,8 @@ fi
 QA_RC=0
 if [[ "$EXT" == "docx" || "$EXT" == "pptx" ]] && [[ -f "$SCRIPT_DIR/qa_text.py" ]] && have python3; then
   echo
+  # no --type given: qa_text.py takes it from the file (doc_build / deck_build store it), else checks it as a
+  # generic document and says so - never as a price quote by default
   python3 "$SCRIPT_DIR/qa_text.py" "$IN" --pdf "$PDF" ${QA_TEXT_ARGS:-} || QA_RC=$?
 fi
 echo
