@@ -179,6 +179,130 @@ E
   echo '{"baseUrl":"http://127.0.0.1:4789","allowInsecureCookiesOnLocalhost":true,"users":{"A":{"login":{"method":"POST","path":"/login","form":{"email":"a","password":"pa"}},"whoami":{"path":"/me","marker":"StoreAlpha"}},"B":{"login":{"method":"POST","path":"/login","form":{"email":"b","password":"pb"}},"whoami":{"path":"/me","marker":"StoreBeta"}}},"pages":["/login","/me"],"protectedPages":["/me"],"resources":[{"name":"A order","path":"/api/orders/1","ownerMarkers":["Yossi Cohen"]}]}' >"$W/authz.json"
   run "משתמש B שרואה הזמנה של A נתפס"      fail    "contains A's data" -- timeout 120 node "$HERE/qa_authz.mjs" "$W/authz.json" "$W/authz-report.json"
   kill $SRV 2>/dev/null; SRV=
+
+echo "== 6ב. אתרים: CSP קשוח, טופס כניסה בלי JS, <details> סגור (qa_web)"
+  cat >"$W/websrv.mjs" <<'E'
+import http from 'node:http';
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'";
+const css = 'body{font:18px/1.5 system-ui,sans-serif;margin:0;background:#fff;color:#111}main{max-width:640px;margin:0 auto;padding:16px}' +
+  'a,button,input,summary{min-height:48px;font-size:18px}button{padding:0 20px;background:#0b5d4b;color:#fff;border:0;border-radius:8px}' +
+  'input{display:block;width:100%;box-sizing:border-box;border:1px solid #555;padding:8px}label{display:block;margin-top:12px}' +
+  ':focus-visible{outline:3px solid #b45309;outline-offset:2px}.skip-link{position:absolute;right:-999px}.skip-link:focus{right:8px}' +
+  '.err{color:#9f1d1d}.btn-in{display:inline-block;padding:12px 20px;background:#9f1d1d;color:#fff}summary{display:flex;align-items:center}';
+const page = (title, body, { noindex = true } = {}) => `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">${noindex ? '<meta name="robots" content="noindex">' : ''}<title>${title}</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/s.css"></head><body><a class="skip-link" href="#m">לתוכן</a><main id="m">${body}</main></body></html>`;
+const login = (err = '') => page('כניסת צוות', `<h1>כניסת צוות</h1>${err ? `<p class="err" role="alert">${err}</p>` : ''}
+<form method="post" action="/login" novalidate><label for="u">שם משתמש</label><input id="u" name="username" autocomplete="username" required>
+<label for="p">סיסמה</label><input id="p" name="password" type="password" autocomplete="current-password" required><p><button type="submit">כניסה</button></p></form>`);
+http.createServer((q, r) => { let b = ''; q.on('data', c => b += c); q.on('end', () => {
+  const H = { 'content-security-policy': CSP, 'content-type': 'text/html; charset=utf-8' };
+  if (q.url === '/s.css') { r.writeHead(200, { 'content-type': 'text/css' }); return r.end(css); }
+  if (q.url === '/login' && q.method === 'POST') { const p = new URLSearchParams(b);
+    r.writeHead(p.get('username') ? 401 : 400, H); return r.end(login(p.get('username') ? 'שם המשתמש או הסיסמה לא נכונים.' : 'נא למלא שם משתמש וסיסמה.')); }
+  if (q.url === '/login') { r.writeHead(200, H); return r.end(login()); }
+  // כפתור לבן-על-אדום בתוך <details> סגור: הרקע שלו לא מצויר, והמודד הישן מדד לבן על לבן (1.05:1)
+  if (q.url === '/faq') { r.writeHead(200, H); return r.end(page('שאלות', '<h1>שאלות</h1><p>תשובות קצרות.</p><details><summary>ביטול תור</summary><p>השעה תשתחרר.</p><p class="btn-in">כן, לבטל את התור</p></details>')); }
+  // CSP קשוח + תמונה בלי alt + סקריפט מוטבע שה-CSP של הדף עצמו חוסם
+  if (q.url === '/csp') { r.writeHead(200, H); return r.end(page('בדיקת CSP', '<h1>CSP</h1><p>טקסט.</p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="40" height="40"><script>document.title="x"</script>')); }
+  // אב-טיפוס עם נתוני הדגמה מסומנים: מותר במסירת אב-טיפוס (--prototype), אסור בעלייה לאוויר (--final)
+  if (q.url === '/demo') { r.writeHead(200, H); return r.end(page('יומן', '<p class="demo-banner" data-demo>נתוני הדגמה: השמות והטלפונים בדויים</p><h1>היומן</h1><p>דנה לוי, 10:00</p>')); }
+  r.writeHead(404, H); r.end(page('לא נמצא', '<h1>לא נמצא</h1>')); }); }).listen(4791, '127.0.0.1');
+E
+  node "$W/websrv.mjs" & SRV=$!; sleep 1
+  QW() { env NODE_PATH="$(npm root -g)" timeout 400 node "$HERE/qa_web.mjs" "$@"; }
+  run "דף עם CSP קשוח נבדק עד הסוף (axe רץ, לא קורס)"            fail 'axe: .*image-alt' -- QW http://127.0.0.1:4791/csp "$W/wc1"
+  run "סקריפט שה-CSP של הדף חוסם נתפס כשגיאה"                   fail 'own Content-Security-Policy blocks' -- QW http://127.0.0.1:4791/csp "$W/wc2"
+  run "כניסת צוות בלי JS (novalidate, POST מלא, noindex) עוברת בלי SEO" pass '' -- QW http://127.0.0.1:4791/login "$W/wl" --final
+  run "טקסט בתוך <details> סגור לא נמדד לניגודיות"               pass '' -- QW http://127.0.0.1:4791/faq "$W/wd" --final
+  run "נתוני הדגמה מסומנים נכשלים בעלייה לאוויר (--final)"          fail 'demo-data marker' -- QW http://127.0.0.1:4791/demo "$W/wm1" --final
+  run "אותם נתוני הדגמה עוברים במסירת אב-טיפוס (--final --prototype)" pass '' -- QW http://127.0.0.1:4791/demo "$W/wm2" --final --prototype
+  kill $SRV 2>/dev/null; SRV=
+echo "== 7ב. הרשאות: PRG ‏303, מזהים/תאריכים/SVG שאינם טלפון, קבצים סטטיים, קישור אישי ללקוח"
+  # שרת עם שני משתמשים וטופס סטטוס שעונה 303 (Post/Redirect/Get). LEAK=1: הדף של B מציג את הטלפון של הלקוח של A
+  cat >"$W/prg.mjs" <<'E'
+import http from 'node:http'; import crypto from 'node:crypto';
+const U = { a: ['pa', 'StoreAlpha', '0501111111'], b: ['pb', 'StoreBeta', '0502222222'] }, S = {}, O = {
+  '12345678-1234-4123-8123-123456789012': { owner: 'a', cust: 'Dana Levi', phone: '050-7654321', status: 'new' },
+  '87654321-4321-4321-8321-210987654321': { owner: 'b', cust: 'Roni Bar', phone: '052-3333444', status: 'new' } };
+const H = { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'cache-control': 'no-store' };
+const icon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5l1.3-3.8A8 8 0 1 1 8.6 19z"/></svg>';
+const shell = (s, body) => `<!doctype html><html lang="he"><head><link rel="icon" href="/icon-192.png"></head><body data-shop="55555555-5555-4555-8555-555555555555">
+<nav><a href="/orders">הזמנות</a></nav><p>${icon} היום 2026-11-29, 09:30</p>${body}</body></html>`;
+http.createServer((q, r) => { let b = ''; q.on('data', c => b += c); q.on('end', () => {
+  const sid = (q.headers.cookie || '').match(/sid=(\w+)/)?.[1], s = S[sid], u = s?.u, url = new URL(q.url, 'http://x'), p = url.pathname;
+  const send = (st, body, h = {}) => { r.writeHead(st, { ...H, ...h }); r.end(body); };
+  if (p === '/icon-192.png') { r.writeHead(200, { 'content-type': 'image/png', 'x-content-type-options': 'nosniff' }); return r.end('png'); }
+  if (p === '/login' && q.method === 'POST') { const f = new URLSearchParams(b), x = U[f.get('email')];
+    if (x && x[0] === f.get('password')) { const n = crypto.randomBytes(12).toString('hex'); S[n] = { u: f.get('email'), csrf: crypto.randomBytes(12).toString('hex') };
+      return send(303, '', { 'set-cookie': `sid=${n}; HttpOnly; SameSite=Lax; Path=/`, location: '/me' }); } return send(401, 'no'); }
+  if (p === '/login') return send(200, '<form method="post" action="/login"><input name="email"><input name="password" type="password"></form>');
+  if (!u) return send(401, 'login please');
+  if (p === '/me') return send(200, `<h1>${U[u][1]}</h1>`);   // בלי האייקונים והתאריך: מה שמשותף לכולם לא מגיע מ-whoami
+  const mine = Object.entries(O).filter(([, o]) => o.owner === u);
+  if (p === '/orders') return send(200, shell(s, mine.map(([id, o]) => `<a href="/orders/${id}">${o.cust}</a>`).join('') +
+    (process.env.LEAK === '1' && u === 'b' ? '<p>last caller: 050-7654321</p>' : '')));
+  const m = p.match(/^\/orders\/([\w-]+)(\/status)?$/), o = m && O[m[1]];
+  if (!o || o.owner !== u) return send(404, 'not found');
+  if (!m[2] && q.method === 'GET') return send(200, shell(s, `<h1>${o.cust}</h1><p>${o.phone} · ${o.status}</p><form method="post" action="/orders/${m[1]}/status">` +
+    `<input type="hidden" name="_csrf" value="${s.csrf}"><input type="hidden" name="status" value="done"><button>done</button></form>`));
+  if (m[2] && q.method === 'POST') { const f = new URLSearchParams(b);
+    if (q.headers.origin && q.headers.origin !== 'http://127.0.0.1:4792') return send(403, 'origin');
+    if ((q.headers['content-type'] || '').split(';')[0] !== 'application/x-www-form-urlencoded' || f.get('_csrf') !== s.csrf) return send(403, 'csrf');
+    o.status = f.get('status') === 'done' ? 'done' : o.status; return send(303, '', { location: `/orders/${m[1]}` }); }
+  send(404, 'not found'); }); }).listen(4792, '127.0.0.1');
+E
+  python3 - "$W" <<'E'
+import json, sys
+w = sys.argv[1]; A = '12345678-1234-4123-8123-123456789012'
+user = lambda n, pw, mk, own: {"login": {"method": "POST", "path": "/login", "form": {"email": n, "password": pw}}, "whoami": {"path": "/me", "marker": mk}, "csrfPage": "/orders/" + own}
+c = {"baseUrl": "http://127.0.0.1:4792", "allowInsecureCookiesOnLocalhost": True, "csrf": {"fieldNames": ["_csrf"]},
+     "users": {"A": user("a", "pa", "StoreAlpha", A), "B": user("b", "pb", "StoreBeta", "87654321-4321-4321-8321-210987654321")}, "pages": ["/orders", f"/orders/{A}", "/me"],
+     "protectedPages": ["/orders", f"/orders/{A}"], "resources": [
+       {"name": "A's order", "path": f"/orders/{A}", "ownerMarkers": ["Dana Levi"]},
+       {"name": "mark A's order done", "method": "POST", "path": f"/orders/{A}/status", "form": {"status": "done"}, "stateChanging": True, "verify": {"path": f"/orders/{A}"}}]}
+json.dump(c, open(w + "/prg.json", "w"))
+c["ownerAccept3xx"] = False; json.dump(c, open(w + "/prg-strict.json", "w"))
+E
+  for v in 0 1; do
+    LEAK=$v node "$W/prg.mjs" & SRV=$!; sleep 1
+    if [ $v = 0 ]; then
+      run "בעלים שמקבל 303 לדף רגיל = הצלחה; SVG, תאריך ו-UUID אינם טלפון; /icon-192.png אינו נתיב מזהה" pass '' -- timeout 120 node "$HERE/qa_authz.mjs" "$W/prg.json"
+      kill $SRV; wait $SRV 2>/dev/null; LEAK=0 node "$W/prg.mjs" & SRV=$!; sleep 1
+      run "עם ownerAccept3xx=false אותו 303 נכשל (ההגדרה נאכפת)" fail 'the OWNER cannot do it' -- timeout 120 node "$HERE/qa_authz.mjs" "$W/prg-strict.json"
+    else
+      run "טלפון אמיתי של לקוח של A בדף של B עדיין נתפס (בלי ownerMarkers)" fail "returns A's data \(\"050-7654321\"\)" -- timeout 120 node "$HERE/qa_authz.mjs" "$W/prg.json"
+    fi
+    kill $SRV 2>/dev/null; wait $SRV 2>/dev/null; SRV=
+  done
+  # קישור אישי בלי התחברות (anonymousToken). BAD=1: מקבל כל קידומת של האסימון, Referrer-Policy unsafe-url, "מחיקה" לא מבטלת את הקישור
+  cat >"$W/tok.mjs" <<'E'
+import http from 'node:http';
+const bad = process.env.BAD === '1', T = { 'Q7nXc2LpV9sKd4RtYw8ZbA1mE5fH3jUo': { name: 'Dana Levi', st: 'booked' }, 'Zr4Kp9Lm2Nq7Xs1Vt6Wb3Yc8Ud5Fe0Gh': { name: 'Roni Bar', st: 'booked' } };
+const H = { 'content-type': 'text/html; charset=utf-8', 'referrer-policy': bad ? 'unsafe-url' : 'no-referrer', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' };
+const find = t => bad ? Object.keys(T).find(k => t.length >= 6 && k.startsWith(t)) : (T[t] ? t : null);
+http.createServer((q, r) => { let b = ''; q.on('data', c => b += c); q.on('end', () => {
+  const m = new URL(q.url, 'http://x').pathname.match(/^\/b\/([^/]*)(\/cancel|\/forget)?$/), k = m && find(m[1]), a = k && T[k];
+  if (!a || a.gone) { r.writeHead(404, H); return r.end('not found'); }
+  if (!m[2]) { r.writeHead(200, H); return r.end(`<h1>${a.name}</h1><p>${a.st}</p><form method="post" action="/b/${k}/cancel"><button>cancel</button></form>`); }
+  if (q.headers.origin && q.headers.origin !== 'http://127.0.0.1:4793') { r.writeHead(403, H); return r.end('origin'); }
+  if (m[2] === '/cancel') a.st = 'cancelled'; else if (!bad) a.gone = true;
+  r.writeHead(303, { ...H, location: `/b/${k}` }); r.end(); }); }).listen(4793, '127.0.0.1');
+E
+  echo '{"baseUrl":"http://127.0.0.1:4793","resources":[{"name":"personal link","ownerMarkers":["Dana Levi"],"anonymousToken":{"path":"/b/{token}","token":"Q7nXc2LpV9sKd4RtYw8ZbA1mE5fH3jUo","otherToken":"Zr4Kp9Lm2Nq7Xs1Vt6Wb3Yc8Ud5Fe0Gh","publicCsrfPage":"/b/x","actions":[{"name":"cancel","method":"POST","path":"/b/{token}/cancel","form":{}}],"revoke":{"method":"POST","path":"/b/{token}/forget","form":{}}}}]}' >"$W/tok.json"
+  for v in 0 1; do
+    BAD=$v node "$W/tok.mjs" & SRV=$!; sleep 1
+    if [ $v = 0 ]; then run "קישור אישי תקין: אסימון זר/חסר/מנוחש נדחה, ביטול הקישור עובד" pass '' -- timeout 60 node "$HERE/qa_authz.mjs" "$W/tok.json"
+    else
+      run "קישור אישי שמקבל קידומת של האסימון נתפס"           fail 'a truncated token: GET .*shows the holder' -- timeout 60 node "$HERE/qa_authz.mjs" "$W/tok.json"
+      kill $SRV; wait $SRV 2>/dev/null; BAD=1 node "$W/tok.mjs" & SRV=$!; sleep 1
+      run "Referrer-Policy שמדליף את הקישור נתפס"              fail 'Referrer-Policy "unsafe-url"' -- timeout 60 node "$HERE/qa_authz.mjs" "$W/tok.json"
+      kill $SRV; wait $SRV 2>/dev/null; BAD=1 node "$W/tok.mjs" & SRV=$!; sleep 1
+      run "קישור שנשאר פעיל אחרי 'מחיקת הפרטים' נתפס"        fail 'old link still opens' -- timeout 60 node "$HERE/qa_authz.mjs" "$W/tok.json"
+    fi
+    kill $SRV 2>/dev/null; wait $SRV 2>/dev/null; SRV=
+  done
 fi
 
 echo "== 10. תיקונים מהרצות האמת"

@@ -1,0 +1,328 @@
+{
+  "_about": "דוגמה אמיתית (מספרה: יוסי מנהל, דן ואבי ספרים) ל-scripts/authz_gen.mjs. נתיבים יחסיים לתיקייה של הקובץ הזה. מעתיקים, מחליפים את השאילתות והנתיבים בשל המערכת, ומריצים עם scripts/authz_run.sh.",
+  "baseUrl": "http://127.0.0.1:3200",
+  "db": "data/qa.db",
+  "vars": {
+    "ids": "@data/seed-ids.json"
+  },
+  "common": {
+    "allowInsecureCookiesOnLocalhost": false,
+    "csrf": {
+      "fieldNames": [
+        "_csrf"
+      ],
+      "headerName": "x-csrf-token"
+    },
+    "logout": {
+      "method": "POST",
+      "path": "/logout",
+      "csrfFrom": "/me"
+    },
+    "rateLimit": {
+      "path": "/login",
+      "csrfFrom": "/login",
+      "form": {
+        "username": "lockprobe",
+        "password": "wrong-password"
+      },
+      "attempts": 20,
+      "validForm": {
+        "username": "lockprobe",
+        "password": "${env:SEED_PASS_LOCKPROBE}"
+      },
+      "whoami": {
+        "path": "/me",
+        "marker": "בדיקת נעילה"
+      },
+      "minLockSeconds": 300
+    },
+    "maxSessionSeconds": 43200
+  },
+  "users": {
+    "yossi": {
+      "login": {
+        "method": "POST",
+        "path": "/login",
+        "csrfFrom": "/login",
+        "form": {
+          "username": "yossi",
+          "password": "${env:SEED_PASS_YOSSI}"
+        }
+      },
+      "whoami": {
+        "path": "/me",
+        "marker": "יוסי"
+      },
+      "csrfPage": "/admin",
+      "vars": {
+        "id": "{ids.users.yossi}"
+      }
+    },
+    "dan": {
+      "login": {
+        "method": "POST",
+        "path": "/login",
+        "csrfFrom": "/login",
+        "form": {
+          "username": "dan",
+          "password": "${env:SEED_PASS_DAN}"
+        }
+      },
+      "whoami": {
+        "path": "/me",
+        "marker": "דן"
+      },
+      "csrfPage": "/staff",
+      "vars": {
+        "id": "{ids.users.dan}"
+      }
+    },
+    "avi": {
+      "login": {
+        "method": "POST",
+        "path": "/login",
+        "csrfFrom": "/login",
+        "form": {
+          "username": "avi",
+          "password": "${env:SEED_PASS_AVI}"
+        }
+      },
+      "whoami": {
+        "path": "/me",
+        "marker": "אבי"
+      },
+      "csrfPage": "/staff",
+      "vars": {
+        "id": "{ids.users.avi}"
+      }
+    }
+  },
+  "routes": {
+    "appt-read": {
+      "rows": "SELECT id, customer_name, substr(customer_phone,1,3) || '-' || substr(customer_phone,4) AS phone, version FROM appointments WHERE barber_id = :owner_id AND start_utc >= datetime('now','-2 days') AND start_utc < datetime('now','+2 days') ORDER BY start_utc",
+      "resource": {
+        "name": "appointment of {customer_name}",
+        "path": "/staff/appt/{id}",
+        "ownerMarkers": [
+          "{customer_name}",
+          "{phone}"
+        ]
+      }
+    },
+    "appt-status-attack": {
+      "rows": "SELECT id, customer_name, version FROM appointments WHERE barber_id = :owner_id AND status = 'booked' AND start_utc >= datetime('now','-2 days') AND start_utc < datetime('now','+2 days')",
+      "resource": {
+        "name": "cancel {customer_name}",
+        "method": "POST",
+        "path": "/staff/appt/{id}/status",
+        "json": {
+          "status": "cancelled",
+          "version": "{version}"
+        },
+        "stateChanging": true,
+        "verify": {
+          "path": "/staff/appt/{id}"
+        },
+        "baseline": false
+      }
+    },
+    "admin-services": {
+      "rows": "SELECT id, name, duration_min FROM services",
+      "resource": {
+        "name": "price of {name}",
+        "method": "POST",
+        "path": "/admin/services/{id}",
+        "json": {
+          "name": "{name}",
+          "duration": "{duration_min}",
+          "price": "1",
+          "active": "1"
+        },
+        "stateChanging": true,
+        "verify": {
+          "path": "/admin"
+        },
+        "baseline": false
+      }
+    },
+    "admin-staff": {
+      "rows": "SELECT id, username FROM users WHERE id != :owner_id",
+      "resource": [
+        {
+          "name": "reset link for {username}",
+          "method": "POST",
+          "path": "/admin/staff/{id}/reset",
+          "json": {},
+          "stateChanging": true,
+          "verify": {
+            "path": "/admin"
+          },
+          "baseline": false
+        },
+        {
+          "name": "disable {username}",
+          "method": "POST",
+          "path": "/admin/staff/{id}/active",
+          "json": {
+            "active": "0"
+          },
+          "stateChanging": true,
+          "verify": {
+            "path": "/admin"
+          },
+          "baseline": false
+        }
+      ]
+    },
+    "admin-hours": {
+      "rows": "SELECT id, username FROM users WHERE takes_bookings = 1",
+      "resource": {
+        "name": "hours of {username}",
+        "method": "POST",
+        "path": "/admin/hours/{id}",
+        "json": {
+          "s0": "00:15",
+          "e0": "23:45"
+        },
+        "stateChanging": true,
+        "verify": {
+          "path": "/admin"
+        },
+        "baseline": false
+      }
+    },
+    "export": {
+      "rows": "SELECT customer_name FROM appointments WHERE id = :other",
+      "params": {
+        "other": "{ids.aviNext}"
+      },
+      "resource": {
+        "name": "export of ALL appointments",
+        "path": "/admin/export.csv",
+        "ownerMarkers": [
+          "{customer_name}"
+        ]
+      }
+    }
+  },
+  "pairs": [
+    {
+      "name": "barber-vs-barber",
+      "owner": "dan",
+      "attackers": [
+        "avi"
+      ],
+      "routes": [
+        "appt-read",
+        "appt-status-attack"
+      ],
+      "pages": [
+        "/staff",
+        "/staff?o=-1",
+        "/staff?o=1",
+        "/staff/appt/{ids.danPast}",
+        "/staff/appt/{ids.danNext}",
+        "/me",
+        "/staff/new"
+      ],
+      "protectedPages": [
+        "/staff",
+        "/me",
+        "/staff/new",
+        "/admin",
+        "/admin/export.csv"
+      ],
+      "resources": [
+        {
+          "name": "dan marks his past appointment arrived (owner can)",
+          "method": "POST",
+          "path": "/staff/appt/{ids.danPast}/status",
+          "json": {
+            "status": "done",
+            "version": 1
+          },
+          "stateChanging": true,
+          "verify": {
+            "path": "/staff/appt/{ids.danPast}"
+          }
+        },
+        {
+          "name": "barber marks a FUTURE appointment as arrived (must be refused)",
+          "method": "POST",
+          "path": "/staff/appt/{ids.danNext}/status",
+          "json": {
+            "status": "done",
+            "version": 1
+          },
+          "stateChanging": true,
+          "verify": {
+            "path": "/staff/appt/{ids.danNext}"
+          },
+          "ownerMustBeRefused": true
+        }
+      ]
+    },
+    {
+      "name": "admin-vs-barber",
+      "owner": "yossi",
+      "attackers": [
+        "dan"
+      ],
+      "routes": [
+        "admin-services",
+        "admin-staff",
+        "admin-hours",
+        "export"
+      ],
+      "pages": [
+        "/admin",
+        "/me"
+      ],
+      "protectedPages": [
+        "/admin",
+        "/admin/export.csv",
+        "/staff",
+        "/me"
+      ],
+      "resources": [
+        {
+          "name": "admin settings page",
+          "path": "/admin",
+          "ownerMarkers": [
+            "שירותים ומחירים",
+            "lockprobe"
+          ]
+        },
+        {
+          "name": "add a service",
+          "method": "POST",
+          "path": "/admin/services",
+          "json": {
+            "name": "QA שירות",
+            "duration": "30",
+            "price": "1"
+          },
+          "stateChanging": true,
+          "verify": {
+            "path": "/admin"
+          },
+          "baseline": false
+        },
+        {
+          "name": "add a staff member",
+          "method": "POST",
+          "path": "/admin/staff",
+          "json": {
+            "display_name": "QA",
+            "username": "qa-intruder"
+          },
+          "stateChanging": true,
+          "verify": {
+            "path": "/admin"
+          },
+          "baseline": false
+        }
+      ]
+    }
+  ]
+}

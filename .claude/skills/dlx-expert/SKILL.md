@@ -34,7 +34,7 @@ allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, WebSearch, WebFetch
 | עיצוב ותמונות | `templates/social-graphics/` | `qa_image.py` |
 | שיווק, רשתות, מודעות מכירה | `templates/copy/`, `content_calendar.py` | `qa_copy.py` |
 | אתר / דף נחיתה / חנות | `templates/web-landing/` | `qa_web.mjs` |
-| מערכת / אפליקציה | `templates/system-blueprint/` | `qa_authz.mjs` (הרשאות) + `qa_web.mjs` |
+| מערכת / אפליקציה | `templates/system-blueprint/` | `qa_authz.mjs` דרך `authz_run.sh` (הרשאות, כל זוג תפקידים, קישורים אישיים) + `qa_web.mjs --final --login` (כל המסכים, גם של הצוות) + `secret_scan.py` |
 | אקסל ומודל כספי, מעקב (רשומות: תשלומים, לקוחות, מלאי) | `templates/sheet-model/` (3 דוגמאות), `xlsx_build.py` (`"mode": "records"` לרשומות) | `qa_xlsx.py ... --finalize final.xlsx` (מוסרים את `final.xlsx`) |
 | מסמכים, מצגות | `templates/documents/`, `doc_build.py`, `deck_build.py` | `qa_text.py`, `qa_doc.sh`, מצגת: `qa_deck.py` |
 | אסטרטגיה, תוכנית עסקית, דף אחד, תוכנית מחקר, מצגת למשקיע | `doc_build.py` סוג `plan` (`templates/documents/examples/plan.json`) ו-`itinerary` למסלול (`templates/documents/examples/itinerary.json`), `deck_build.py`, `xlsx_build.py` (36 חודשים: `templates/sheet-model/coffee-cart-36m.json`) | `qa_facts.py --final` (חשבון ומקורות) + `qa_facts.py <כל הקבצים> --cross` + `qa_doc.sh` (`qa_text.py --type plan` / `itinerary`) |

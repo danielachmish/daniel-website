@@ -1,6 +1,10 @@
 {
   "baseUrl": "https://staging.example.co.il",
   "allowInsecureCookiesOnLocalhost": false,
+  "ownerAccept3xx": true,
+  "ignoreMarkers": [
+    "<the business's own phone, shown to everyone in the footer>"
+  ],
   "csrf": {
     "fieldNames": [
       "_csrf",
@@ -170,6 +174,37 @@
       "baseline": false,
       "verify": {
         "path": "/api/orders/<id-of-A>"
+      }
+    },
+    {
+      "name": "recipient's tracking link (no login; the token IS the key)",
+      "ownerMarkers": [
+        "<recipient name>"
+      ],
+      "anonymousToken": {
+        "path": "/t/{token}",
+        "token": "${env:QA_TRACK_TOKEN_A}",
+        "otherToken": "${env:QA_TRACK_TOKEN_B}",
+        "publicCsrfPage": "/",
+        "actions": [
+          {
+            "name": "change delivery time",
+            "method": "POST",
+            "path": "/t/{token}/reschedule",
+            "form": {
+              "slot": "tomorrow"
+            }
+          }
+        ],
+        "revoke": {
+          "method": "POST",
+          "path": "/t/{token}/forget",
+          "form": {}
+        },
+        "logFiles": [
+          "<path to the staging server log>"
+        ],
+        "minBits": 128
       }
     }
   ],

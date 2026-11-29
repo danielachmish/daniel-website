@@ -32,8 +32,11 @@
 
 ## חלק ב: למתכנת הבא
 - **ארכיטקטורה:** [מונולית Next.js + PostgreSQL + …], תרשים ב-`03-data-model.md`
+- **אב-טיפוס על סטאק אחר?** [למשל: Node + SQLite בסביבת בדיקה] → **סטאק הייצור:** [Next.js + PostgreSQL + ספריית אימות בשם] ·
+  **דרך המעבר:** [מה עובר כמו שהוא (מודל נתונים, נתיבים, בדיקות, configs של qa_authz), מה נכתב מחדש (התחברות, גישה למסד), כמה שעות]
 - **הרצה מקומית:** `[git clone … && cp .env.example .env && npm i && npm run db:migrate && npm run db:seed && npm run dev]`
-- **בדיקות:** `[npm test]` · הרשאות: `node scripts/qa_authz.mjs authz.config.json`
+- **בדיקות:** `[npm test]` · הרשאות: `bash scripts/authz_run.sh ...` (נתונים טריים לכל זוג; `authz.spec.json` מייצר את ה-configs) ·
+  מסכים: `node scripts/qa_web.mjs <url> --final --login authz.<זוג>.json --pages ...` · סודות: gitleaks או `scripts/secret_scan.py`
 - **שחרור גרסה:** [איך], **חזרה לאחור:** [איך]
 - **הרשאות:** `04-permissions.md` (איפה נאכף כל כלל)
 - **החלטות ולמה:** [3–5 שורות: למה PWA ולא אפליקציה, למה בלי מפה חיה ב-v1, …]
