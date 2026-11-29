@@ -11,10 +11,21 @@
 
 A problem that lasts less than --min-sec (safe-zone / text-on-screen, default 0.2s: slide-in transitions) is a WARN.
 Usage: qa_video_layout.py <layout.json> [--video-duration SEC] [--min-sec 0.2]
+
+Fallback when there is no sidecar (video not made with the template):
+       qa_video_layout.py --ocr <video> [--ocr-dir DIR]
+OCR (tesseract heb+eng) on frames every 0.5s; FAILs only on text found in the SAME place in >= 2 consecutive samples,
+with high confidence, inside the top band (y<270), the side margins, or - only for large text (>=48px) - the
+bottom band (y>1250). Deliberately conservative: small text, low-confidence words and one-off detections are ignored,
+so a PASS here does NOT prove the safe zone is clean (a human still checks the review pages).
+
 Output: one line per finding, starting with FAIL / WARN / PASS. Exit 1 on any FAIL, 2 on a bad file.
 """
 import argparse
+import concurrent.futures as cf
 import json
+import os
+import subprocess
 import sys
 
 TOL = 2.0          # px: rounding / anti-aliasing tolerance at the zone edges
@@ -50,12 +61,115 @@ def fmt_box(b):
     return "x=%d y=%d w=%d h=%d" % tuple(round(v) for v in b)
 
 
+def ocr_words(png, scale):
+    """tesseract words of one frame as (text, conf, box in full-resolution px)."""
+    r = subprocess.run(["tesseract", png, "-", "-l", "heb+eng", "--psm", "11", "tsv"],
+                       capture_output=True, text=True, check=False,
+                       env={**os.environ, "OMP_THREAD_LIMIT": "1"})  # parallel tesseracts with OpenMP threads crawl
+    words = []
+    for line in r.stdout.splitlines()[1:]:
+        p = line.split("\t")
+        if len(p) < 12 or not p[11].strip():
+            continue
+        try:
+            conf = float(p[10])
+            x, y, w, h = (int(v) * scale for v in p[6:10])
+        except ValueError:
+            continue
+        words.append((p[11].strip(), conf, (x, y, w, h)))
+    return words
+
+
+def run_ocr(video, outdir):
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                            "-show_entries", "format=duration", "-of", "json", video], capture_output=True, text=True)
+    try:
+        meta = json.loads(probe.stdout)
+        W, H = meta["streams"][0]["width"], meta["streams"][0]["height"]
+        dur = float(meta["format"]["duration"])
+    except Exception:  # noqa: BLE001
+        print("WARN ocr: cannot probe %s - OCR fallback skipped" % video)
+        return 0
+    if abs(W / H - 9 / 16) > 0.02:
+        print("WARN ocr: %dx%d is not 9:16 - safe-zone OCR fallback not applied" % (W, H))
+        return 0
+    os.makedirs(outdir, exist_ok=True)
+    for f in os.listdir(outdir):
+        if f.startswith("ocr_") and f.endswith(".png"):
+            os.remove(os.path.join(outdir, f))
+    step = max(0.5, dur / 80)  # every 0.5s, at most ~80 frames
+    sw = 540
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf", "fps=1/%.3f,scale=%d:-2" % (step, sw),
+                    os.path.join(outdir, "ocr_%04d.png")], check=False)
+    pngs = sorted(f for f in os.listdir(outdir) if f.startswith("ocr_") and f.endswith(".png"))
+    if not pngs:
+        print("WARN ocr: no frames extracted - OCR fallback skipped")
+        return 0
+    scale = W / sw
+    with cf.ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as ex:
+        per_frame = list(ex.map(lambda f: ocr_words(os.path.join(outdir, f), scale), pngs))
+    top, bottom, side = round(H * 0.1406), round(H * 0.651), round(W * 0.0602)
+    flagged = []  # per frame: list of (word, box, why)
+    for words in per_frame:
+        hits = []
+        for text, conf, (x, y, w, h) in words:
+            if conf < 70 or sum(c.isalnum() for c in text) < 3 or not 24 <= h <= 400 or w < 0.8 * h:
+                continue
+            cy = y + h / 2
+            why = None
+            if cy < top:
+                why = "centre y %d < %d" % (cy, top)
+            elif cy > bottom and h >= 48:
+                why = "centre y %d > %d" % (cy, bottom)
+            elif x < side - 15 or x + w > W - side + 15:
+                why = "x %d-%d inside the %dpx side margin" % (x, x + w, side)
+            if why:
+                hits.append((text, (x, y, w, h), why))
+        flagged.append(hits)
+    # keep only detections that repeat at the same place in the next sample
+    found, nfail = {}, 0
+    for i in range(len(flagged) - 1):
+        for text, b, why in flagged[i]:
+            for _t2, b2, _w2 in flagged[i + 1]:
+                ov = inter(b, b2)
+                if ov and ov[2] * ov[3] >= 0.3 * min(b[2] * b[3], b2[2] * b2[3]):
+                    key = (round(b[0] / 40), round(b[1] / 40))
+                    found.setdefault(key, (i * step, text, b, why))
+                    break
+    # one finding per line of text: merge words of the same sample whose boxes share a row
+    merged = []
+    for t, text, b, why in sorted(found.values(), key=lambda v: (v[0], v[2][1], v[2][0])):
+        last = merged[-1] if merged else None
+        if last and last[0] == t and min(b[1] + b[3], last[2][1] + last[2][3]) - max(b[1], last[2][1]) > 0.5 * min(b[3], last[2][3]):
+            lb = last[2]
+            x1, y1 = min(lb[0], b[0]), min(lb[1], b[1])
+            box = (x1, y1, max(lb[0] + lb[2], b[0] + b[2]) - x1, max(lb[1] + lb[3], b[1] + b[3]) - y1)
+            rtl = any("\u0590" <= c <= "\u05ff" for c in text)  # Hebrew reads right to left
+            merged[-1] = (t, text + " " + last[1] if rtl else last[1] + " " + text, box, last[3])
+        else:
+            merged.append((t, text, b, why))
+    for t, text, b, why in merged:
+        nfail += 1
+        print("FAIL ocr text outside the safe zone (no layout sidecar, OCR): '%s' at ~t=%.1fs %s - %s"
+              % (text, t, fmt_box(b), why))
+    if not nfail:
+        print("PASS ocr: no large, clear text found in the unsafe bands (%d frames every %.1fs; conservative check)"
+              % (len(pngs), step))
+    return 1 if nfail else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("layout")
+    ap.add_argument("layout", nargs="?")
     ap.add_argument("--video-duration", type=float)
     ap.add_argument("--min-sec", type=float, default=0.2)
+    ap.add_argument("--ocr", metavar="VIDEO", help="no sidecar: OCR fallback on the video itself")
+    ap.add_argument("--ocr-dir", default="./qa_video_out/ocr")
     a = ap.parse_args()
+    if a.ocr:
+        return run_ocr(a.ocr, a.ocr_dir)
+    if not a.layout:
+        ap.error("layout.json or --ocr VIDEO is required")
     try:
         d = json.load(open(a.layout, encoding="utf-8"))
         W, H, fps = d["width"], d["height"], d["fps"]
@@ -92,7 +206,10 @@ def main():
 
     for fr in frames:
         f, els = fr["f"], fr["els"]
-        texts = [e for e in els if e["k"] in ("text", "screen-text") and e["o"] >= 0.3]
+        texts = [e for e in els if e["k"] in ("text", "screen-text") and e["o"] >= 0.3 and not e.get("hidden")]
+        for e in els:
+            if e["k"] == "text" and e.get("hidden") and e["o"] >= 0.3:
+                hit("hidden", e["id"], f, e["b"], "completely covered by an opaque element")
         screens = [e for e in els if e["k"] == "screen" and e["o"] >= 0.3]
         overlays = [e for e in els if e["k"] == "overlay" and e["o"] >= 0.15]
         masks = [e for e in els if e["k"] == "mask" and e["o"] >= 0.9]
@@ -120,9 +237,10 @@ def main():
                 if i:
                     hit("overlay", t["id"], f, t["b"], "covered by overlay '%s' (%s)" % (o["id"], fmt_box(o["b"])))
 
-    min_frames = {"safe-zone": max(2, round(a.min_sec * fps)), "text-on-screen": max(2, round(a.min_sec * fps)), "overlay": 2}
+    min_frames = {"safe-zone": max(2, round(a.min_sec * fps)), "text-on-screen": max(2, round(a.min_sec * fps)), "overlay": 2,
+                  "hidden": 10 ** 9}  # hidden text is only ever a WARN
     label = {"safe-zone": "text outside the safe zone", "text-on-screen": "text on top of a device screen",
-             "overlay": "tap ring / cursor covers text"}
+             "overlay": "tap ring / cursor covers text", "hidden": "text hidden behind an opaque element"}
     nfail = 0
     for (rule, eid), hits in sorted(findings.items(), key=lambda kv: kv[1][0][0]):
         # split into runs of consecutive frames

@@ -36,7 +36,8 @@ allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, WebSearch, WebFetch
 | אתר / דף נחיתה / חנות | `templates/web-landing/` | `qa_web.mjs` |
 | מערכת / אפליקציה | `templates/system-blueprint/` | `qa_authz.mjs` (הרשאות) + `qa_web.mjs` |
 | אקסל ומודל כספי | `templates/sheet-model/`, `xlsx_build.py` | `qa_xlsx.py` |
-| מסמכים, מצגות | `templates/documents/`, `doc_build.py`, `deck_build.py` | `qa_text.py`, `qa_doc.sh` |
+| מסמכים, מצגות | `templates/documents/`, `doc_build.py`, `deck_build.py` | `qa_text.py`, `qa_doc.sh`, מצגת: `qa_deck.py` |
+| אסטרטגיה, תוכנית עסקית, בקשות אישיות (טיול, תקציב) | `templates/copy/strategy-onepager.md`, `xlsx_build.py` | `qa_facts.py --final` (חשבון ומקורות) + `qa_doc.sh` |
 | קריוקי | `scripts/karaoke/karaoke.py` | `scripts/karaoke/qa_karaoke.py` |
 
 **שלושה לקחים שנלמדו בבדיקות האמת (חלים על כל תחום):**

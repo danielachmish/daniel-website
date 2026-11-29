@@ -18,7 +18,7 @@ export const qa = (kind: QaKind, id: string) => ({'data-qa': kind, 'data-qa-id':
 export const QA_LOG_PREFIX = '__DLX_QA__';
 
 type Box = [number, number, number, number]; // x, y, w, h
-type El = {k: QaKind; id: string; b: Box; o: number; round?: 1};
+type El = {k: QaKind; id: string; b: Box; o: number; round?: 1; hidden?: 1};
 
 const r2 = (n: number) => Math.round(n * 10) / 10;
 const inter = (a: DOMRect | Box, b: Box): Box | null => {
@@ -111,6 +111,36 @@ const inkBox = (node: Text): Box | null => {
   return out;
 };
 
+// Is `target` completely hidden at these points by something opaque painted over it (solid background, full opacity)?
+// Used so text / tap rings hidden under e.g. a confirmation panel are not reported. Gradients, images and
+// translucent layers never count as hiding (conservative: the check still runs on whatever is under them).
+const alpha = (c: string) => {
+  const m = /rgba?\(([^)]+)\)/.exec(c);
+  if (!m) return 0;
+  const p = m[1].split(/[\s,/]+/).filter(Boolean);
+  return p.length >= 4 ? parseFloat(p[3]) : 1;
+};
+const hiddenBehindOpaque = (target: Element, box: Box): boolean => {
+  const he = target as HTMLElement;
+  const prevPE = he.style ? he.style.pointerEvents : '';
+  if (he.style) he.style.pointerEvents = 'auto'; // a target with pointer-events:none would not show up in the hit test
+  try {
+    for (const fx of [0.2, 0.5, 0.8]) for (const fy of [0.2, 0.5, 0.8]) {
+      let hidden = false;
+      for (const e of document.elementsFromPoint(box[0] + box[2] * fx, box[1] + box[3] * fy)) {
+        if (e === target || target.contains(e)) break; // reached the target: visible here
+        if (e.contains(target)) continue;              // an ancestor, painted below it
+        const cs = getComputedStyle(e);
+        if (alpha(cs.backgroundColor) >= 0.95 && cs.backgroundImage === 'none' && visibility(e) >= 0.95) { hidden = true; break; }
+      }
+      if (!hidden) return false;
+    }
+    return true;
+  } finally {
+    if (he.style) he.style.pointerEvents = prevPE;
+  }
+};
+
 const measure = (W: number, H: number): El[] => {
   const els: El[] = [];
   const texts = new Map<Element, {k: QaKind; id: string; b: Box | null; o: number; parts: string[]}>();
@@ -134,7 +164,11 @@ const measure = (W: number, H: number): El[] => {
     const id = owner.getAttribute('data-qa-id') || parts.join(' ').replace(/\s+/g, ' ').slice(0, 40);
     texts.set(owner, {k, id, parts, b: union(prev ? prev.b : null, b), o: Math.max(o, prev ? prev.o : 0)});
   }
-  texts.forEach((t) => t.b && els.push({k: t.k, id: t.id, b: t.b, o: t.o}));
+  texts.forEach((t, owner) => {
+    if (!t.b) return;
+    // fully hidden text is kept (marked) so the checker can warn about it, but it is not checked for overlaps
+    els.push({k: t.k, id: t.id, b: t.b, o: t.o, ...(hiddenBehindOpaque(owner, t.b) ? {hidden: 1 as const} : {})});
+  });
   document.querySelectorAll('[data-qa="screen"],[data-qa="overlay"],[data-qa="mask"]').forEach((el) => {
     const o = visibility(el);
     if (o < 0.05) return;
@@ -142,6 +176,7 @@ const measure = (W: number, H: number): El[] => {
     const b = clipToAncestors(el, [r.left, r.top, r.width, r.height], W, H, false);
     if (!b) return;
     const k = el.getAttribute('data-qa') as QaKind;
+    if (k === 'overlay' && hiddenBehindOpaque(el, b)) return;
     els.push({k, id: el.getAttribute('data-qa-id') || k, b, o, ...(k === 'overlay' && isRound(el) ? {round: 1 as const} : {})});
   });
   return els.map((e) => ({...e, id: e.id, b: e.b.map(r2) as Box, o: Math.round(e.o * 100) / 100}));

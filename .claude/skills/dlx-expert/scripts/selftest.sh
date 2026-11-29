@@ -68,6 +68,40 @@ run "[לאשר] במסמך סופי נכשל"              fail    'לאשר'  -
 run "הצעת מחיר בלי טבלת פריטים נכשלת (אחרת החשבון לא נבדק)" fail 'טבלת פריטים' -- python3 "$HERE/qa_text.py" "$W/q2.docx" --type quote
 run "מספר קשיח ו-#DIV/0! באקסל נכשלים"    fail    'DIV/0' -- python3 "$HERE/qa_xlsx.py" "$W/m.xlsx" "$W/x" --no-render
 
+echo "== עובדות וחשבון (qa_facts)"
+printf '# תוכנית עסקית\nהשוק בישראל שווה 2 מיליארד ₪.\n- תנור: ₪45,000\n- שיפוץ: ₪30,000\n- ציוד: ₪12,000\n- סה"כ הקמה: ₪80,000\n- 300 לקוחות × ₪28 × 12 = ₪100,800\n' >"$W/f.md"
+printf '# תוכנית עסקית\nהשוק בישראל שווה 2 מיליארד ₪ (Statista, 2025).\n- תנור: ₪45,000\n- שיפוץ: ₪30,000\n- ציוד: ₪12,000\n- סה"כ הקמה: ₪87,000\n- 300 לקוחות × ₪28 × 12 = ₪100,800 (הנחה: לפי הלקוח)\n' >"$W/f2.md"
+run "סכום שגוי בתוכנית עסקית נכשל"                fail 'סכום לא מתיישב.*80,000' -- python3 "$HERE/qa_facts.py" "$W/f.md" --final
+run "נתון שוק בלי מקור נכשל במסירה סופית"          fail 'נתון חיצוני בלי מקור.*2 מיליארד' -- python3 "$HERE/qa_facts.py" "$W/f.md" --final
+run "תוכנית מתוקנת עם מקורות עוברת"                pass '' -- python3 "$HERE/qa_facts.py" "$W/f2.md" --final
+# ---- snippet 2
+echo "== סיפור במצגת (qa_deck)"
+python3 - "$W" <<'E'
+import json, sys
+w = sys.argv[1]
+bad = {"slides": [{"kind": "title", "title": "בוקר טוב", "subtitle": "מאפייה", "notes": "פתיחה"},
+  {"kind": "statement", "kicker": "שוק", "headline": "שוק", "notes": "x", "points": [" ".join(["מילה"] * 60)]},
+  {"kind": "numbers", "kicker": "מחיר", "headline": "המנוי עולה 99 ₪ לחודש ומכסה את העלות",
+   "numbers": [{"value": "99 ₪", "label": "מנוי חודשי"}]},
+  {"kind": "numbers", "kicker": "כספים", "headline": "300 מנויים מביאים 320,400 ₪ בשנה", "notes": "x",
+   "numbers": [{"value": "89 ₪", "label": "מנוי חודשי"}]},
+  {"kind": "closing", "headline": "תודה רבה", "contact": "", "notes": "x"}]}
+good = {"slides": [{"kind": "title", "title": "בוקר טוב", "subtitle": "לחם טרי עד הדלת לפני 7:00", "notes": "פתיחה"},
+  {"kind": "statement", "kicker": "הבעיה", "headline": "משפחות בשכונה קונות לחם של אתמול", "notes": "15 שיחות",
+   "points": ["הסופר נפתח ב-8:00, אחרי שהילדים יצאו."]},
+  {"kind": "numbers", "kicker": "כספים", "headline": "300 מנויים מביאים 356,400 ₪ בשנה", "notes": "300 × 99 × 12",
+   "numbers": [{"value": "99 ₪", "label": "מנוי חודשי"}]},
+  {"kind": "closing", "headline": "פיילוט של 30 משפחות יוכיח את הביקוש תוך חודש",
+   "next": "הצעד הבא: פגישה ביום ראשון", "contact": "hello@bokertov.co.il", "notes": "הבקשה: פיילוט"}]}
+for n, s in (("bad", bad), ("good", good)):
+    json.dump(s, open(f"{w}/{n}_deck.json", "w"), ensure_ascii=False)
+E
+python3 "$HERE/deck_build.py" "$W/bad_deck.json" "$W/bad_deck.pptx" >/dev/null 2>&1
+python3 "$HERE/deck_build.py" "$W/good_deck.json" "$W/good_deck.pptx" >/dev/null 2>&1
+run "מצגת עם כותרות-נושא וקיר טקסט נכשלת"          fail "כותרת-נושא 'שוק'" -- python3 "$HERE/qa_deck.py" "$W/bad_deck.pptx"
+run "אותו מדד בשני ערכים בין שקפים נכשל"           fail 'אותו מדד בערכים שונים' -- python3 "$HERE/qa_deck.py" "$W/bad_deck.pptx"
+run "מצגת עם כותרות-מסר וצעד הבא עוברת"            pass '' -- python3 "$HERE/qa_deck.py" "$W/good_deck.pptx"
+
 echo "== 4. תמונות"
 mkdir -p "$W/img"
 python3 -c "from PIL import Image,ImageDraw;i=Image.new('RGB',(1000,700),'white');i.save('$W/img/a.png')"

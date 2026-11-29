@@ -61,7 +61,7 @@ def overlap(a, b):
 # ---- measurement from pixels: images without a layout.json sidecar (made outside templates/social-graphics) ----
 ALLOW_UNMEASURED = False  # --allow-unmeasured: "could not measure" is a WARN instead of a FAIL
 OCR_CONF = 60             # tesseract word confidence below this is treated as noise (photos, textures)
-EM_PER_BOX = 0.7          # OCR/ink box height ~ 0.7 of the font size (Hebrew/Latin caps): used to estimate px size
+EM_PER_BOX = 0.6          # OCR/ink box height ~ 0.6 of the font size (Heebo Hebrew; Latin caps ~0.7): estimates px size
 
 def wcag(c1, c2):
     l1, l2 = float(lum(c1)), float(lum(c2))
@@ -77,10 +77,13 @@ def ocr_lines(im):
     langs = [l for l in ('heb', 'eng') if l in have]
     if not langs: return None, [], 'tesseract has neither heb nor eng (apt install tesseract-ocr-heb tesseract-ocr-eng)'
     with tempfile.TemporaryDirectory() as td:
-        src = os.path.join(td, 'in.png'); im.save(src)
-        try: r = subprocess.run(['tesseract', src, 'stdout', '-l', '+'.join(langs), '--psm', '11', 'tsv'], capture_output=True, text=True, timeout=300)
-        except Exception as e: return None, langs, f'tesseract failed: {e}'
-    if r.returncode != 0: return None, langs, f'tesseract failed: {r.stderr.strip()[:200]}'
+        src = os.path.join(td, 'in.png'); im.save(src, compress_level=1)
+        for _ in range(2):  # one retry: a busy machine sometimes kills it
+            try: r = subprocess.run(['tesseract', src, 'stdout', '-l', '+'.join(langs), '--psm', '11', 'tsv'], capture_output=True, text=True, timeout=300,
+                                    env={**os.environ, 'OMP_THREAD_LIMIT': os.environ.get('OMP_THREAD_LIMIT', '1')})  # threads only slow it down here
+            except Exception as e: return None, langs, f'tesseract failed: {e}'
+            if r.returncode == 0: break
+    if r.returncode != 0: return None, langs, f'tesseract failed (exit {r.returncode}): {r.stderr.strip()[-200:]}'
     words = []
     for row in r.stdout.splitlines()[1:]:
         f = row.split('\t')
@@ -133,26 +136,37 @@ def label(mask):
     return lab, n
 
 def ink_marks(a):
-    """Thin strokes on a plain background (what faint/tiny text looks like) -> [(x, y, w, h, contrast)]."""
+    """Small stroke shapes standing on a plain background (what faint/tiny text looks like) -> [(x, y, w, h, contrast)].
+    Big shapes, photos, gradients and shadows are skipped: the area around a mark must be one flat colour."""
     H, W, _ = a.shape
-    bgc, flat = flat_background(a)
-    d = np.abs(a - bgc).max(2); ink = (d > 12) & flat
+    bgc, _ = flat_background(a)
+    ink = np.abs(a - bgc).max(2) > 15  # 235 on white is 20 levels: still caught; JPEG noise / soft rules are not
     if ink.sum() < 8: return []
     grown = np.asarray(Image.fromarray(ink.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(7))) > 0  # join letters into words
     lab, n = label(grown); out = []
     for i, sl in enumerate(_objects(lab, n), 1):
         if sl is None: continue
         ys, xs = sl; sub = ink[ys, xs] & (lab[ys, xs] == i); npx = int(sub.sum())
-        y0, y1, x0, x1 = ys.start, ys.stop, xs.start, xs.stop
         if npx < 8: continue
         yy, xx = np.nonzero(sub)  # trim the dilation margin back to the real ink
-        y0, y1, x0, x1 = y0 + yy.min(), y0 + yy.max() + 1, x0 + xx.min(), x0 + xx.max() + 1
+        y0, y1, x0, x1 = ys.start + yy.min(), ys.start + yy.max() + 1, xs.start + xx.min(), xs.start + xx.max() + 1
         w, h = x1 - x0, y1 - y0
-        if h < 4 or h > 0.2 * H or w > 0.9 * W or npx / (w * h) >= 0.6: continue  # dots, rules, photos, solid shapes
-        m = ink[y0:y1, x0:x1] & (lab[y0:y1, x0:x1] == i)
-        px = a[y0:y1, x0:x1][m]; dd = d[y0:y1, x0:x1][m]
-        core = px[dd >= np.percentile(dd, 75)]; bg = np.median(bgc[y0:y1, x0:x1][m], 0)
-        out.append((int(x0), int(y0), int(w), int(h), wcag(np.median(core, 0), bg)))
+        if h < 4 or h > 0.2 * H or w > 0.9 * W or npx / (w * h) >= 0.6: continue  # dots, rules, solid shapes, photos
+        mk = ink[y0:y1, x0:x1] & (lab[y0:y1, x0:x1] == i)
+        if mk.any(1).mean() < 0.5 or mk.any(0).mean() < 0.5: continue  # broken bits of a thin rule/outline, not glyphs
+        m = max(4, h // 2); X0, Y0, X1, Y1 = max(0, x0 - m), max(0, y0 - m), min(W, x1 + m), min(H, y1 + m)
+        ring = ~grown[Y0:Y1, X0:X1]; ring[y0 - Y0:y1 - Y0, x0 - X0:x1 - X0] = False
+        rp = a[Y0:Y1, X0:X1][ring]
+        if len(rp) < 20: continue
+        bg = np.median(rp, 0)
+        if (np.abs(rp - bg).max(1) <= 10).mean() < 0.9: continue  # not on a plain background (gradient, shadow, photo edge)
+        px = a[y0:y1, x0:x1].reshape(-1, 3); dd = np.abs(px - bg).max(1)
+        core = np.median(px[dd >= np.percentile(dd, 90)], 0); step = np.abs(core - bg).max()
+        if step < 15: continue  # nothing visibly different from the background
+        # glyph edges are sharp (bg -> ink within ~2px); glows, shadows and soft gradients are not
+        r = a[Y0:Y1, X0:X1]; edge = max(np.abs(r[2:] - r[:-2]).max(2).max(initial=0), np.abs(r[:, 2:] - r[:, :-2]).max(2).max(initial=0))
+        if edge < 0.5 * step: continue
+        out.append((int(x0), int(y0), int(w), int(h), wcag(core, bg)))
     return out
 
 def _objects(lab, n):
@@ -209,7 +223,10 @@ def measure_pixels(im, safe, min_t, head_min, add):
     for x, y, w, h, cr in marks:
         where = f'({x},{y},{w}x{h})'; ok = True
         if cr < 4.5: add('FAIL', f'text-like marks OCR could not read at {where}: contrast {cr:.2f}:1 < 4.5 (faint text? see _overlay.png)'); ok = False
-        if outside(x, y, w, h): add('FAIL', f'text-like marks outside safe zone at {where}'); ok = False
+        ix0, iy0, ix1, iy1 = max(x, sx0), max(y, sy0), min(x + w, sx1), min(y + h, sy1)
+        out_frac = 1 - max(0, ix1 - ix0) * max(0, iy1 - iy0) / (w * h)
+        if out_frac > 0.5: add('FAIL', f'text-like marks outside safe zone at {where}'); ok = False
+        elif outside(x, y, w, h): add('WARN', f'text-like marks partly outside safe zone at {where} (glyph overshoot or a shape/shadow? check _overlay.png)')
         if ok: unread_ok.append(where)
         if h / EM_PER_BOX < 0.9 * min_t: add('WARN', f'text-like marks at {where} only {h}px high (< {min_t:.0f}px min if this is text)')
         boxes.append(((x, y, w, h), ok))

@@ -180,17 +180,19 @@ class Num:
             self.v = -self.v
         self.lo = self.hi = self.v
         self.range = False
-        self.half = 0.5 * 10 ** (-self.dec) * self.scale
+        # rounding slack of the digits shown: an integer count ("12 חודשים", "300 לקוחות", "2%") is exact
+        self.half = 0.0 if (self.dec == 0 and self.scale == 1) else 0.5 * 10 ** (-self.dec) * self.scale
         zeros = len(n.replace(",", "").split(".")[0]) - len(n.replace(",", "").split(".")[0].rstrip("0")) \
             if self.dec == 0 else 0
-        self.half_approx = 0.5 * 10 ** zeros * self.scale if zeros else self.half
+        self.half_approx = 0.5 * 10 ** zeros * self.scale if zeros else max(self.half, 0.5 * self.scale)
 
     @property
     def unit(self):
         return "%" if self.pct else ("cur" if self.cur else "")
 
     def tol(self):
-        return self.half_approx if self.approx else self.half
+        """slack when this number is a RESULT: the computed value may be rounded to the digits shown (≥ 0.5)"""
+        return max(self.half_approx if self.approx else self.half, 0.5)
 
     def __repr__(self):
         return f"Num({self.raw}={self.v})"
@@ -253,11 +255,9 @@ def kv(line):
     if not re.match(r"^(?:כ-?|~|≈|בערך\s|about\s|approx\.?\s)?\s*[-−]?\s*[₪$€]?\s*\d", val, re.I):
         return None
     off = m.start("val")
-    ns = nums(line)
-    ns = [n for n in ns if n.start >= off]
-    if not ns or line[off:ns[0].start].strip(" ~≈כ-−₪$€בערךaboutpprox.") not in ("",):
-        if not ns:
-            return None
+    ns = [n for n in nums(line) if n.start >= off]
+    if not ns or len(line[off:ns[0].start].strip()) > 8 or is_year(ns[0]):
+        return None
     return label, ns[0]
 
 
@@ -325,15 +325,15 @@ def check_lists(d, stats):
             group, carry, pending = [], None, None
             continue
         label, n = p
-        if TOTAL.search(label) and not VAT.search(label.replace("לפני מע", "").replace("כולל מע", "")) or \
-                (TOTAL.search(label) and NOT_VAT_ITEM.search(label)):
+        if TOTAL.search(label):
             if not group and carry is None:
-                pending = (label, n)
+                pending = (label, n)        # a total before its items, or a subtotal the next lines build on
+                carry = (label, n)
                 continue
             finish_total(label, n, line)
             pending = None
             continue
-        if VAT.search(label) and not NOT_VAT_ITEM.search(label):
+        if VAT.search(label) and not NOT_VAT_ITEM.search(label):     # the VAT line itself
             rate = next((x.v for x in nums(label) if x.pct), None)
             base_items = ([carry] if carry else []) + group
             if rate is not None and rate != 18 and re.search(r"[א-ת]", label):
@@ -388,14 +388,11 @@ def check_equations(line, stats):
             terms.append(ns[j + 1])
             j += 1
         # range followed by "=" : "1,000 – 300 = 700"
-        if len(terms) == 1 and ns[i].range and j + 1 < len(ns) and EQ.match(line[ns[i].end:ns[j + 1].start]):
-            a = ns[i]
-            lo_n = type("T", (), {})()
-            terms = [a, a]
-            ops = ["-"]
-            vals = [a.lo, a.hi]
-            res = ns[j + 1]
-            _eval_check(line, vals, ops, [a.half, a.half], res, stats, approx=a.approx)
+        if len(terms) == 1 and ns[i].range and j + 1 < len(ns) and EQ.match(line[ns[i].end:ns[j + 1].start]) \
+                and re.search(r"\s[–-]\s", ns[i].raw):
+            a, res = ns[i], ns[j + 1]
+            r = type("R", (), {"v": res.v, "half": res.tol(), "raw": res.raw})()
+            _eval_check(line, [a.lo, a.hi], ["-"], [a.half, a.half], r, stats, approx=a.approx or res.approx)
             i = j + 2
             continue
         if ops and j + 1 < len(ns) and EQ.match(line[ns[j].end:ns[j + 1].start]):
@@ -544,6 +541,8 @@ def check_month_year(line, stats):
 
 def check_ranges(line):
     for n in nums(line):
+        if re.match(r"\s*(?:=|≈)", line[n.end:]) and re.search(r"\s[–-]\s", n.raw):
+            continue                                   # "1,000 - 300 = 700" is a subtraction, not a range
         if n.range and n.lo > n.hi and (n.cur or n.pct or n.thousands or n.scale != 1):
             log("FAIL", f"טווח הפוך '{n.raw}' ב: '{line.strip()[:60]}' (הקטן קודם)")
 
@@ -802,19 +801,19 @@ def check_sources(d, final, max_age, today, stats):
         log("PASS", "לא נמצאו נתונים חיצוניים עם מספר (שוק, סטטיסטיקה, מתחרים, מחירים, רגולציה)")
     stats["claims"] = claims
     # stale sources
-    stale, seen = [], set()
-    all_snips = [s for _, t in lines if t for s in source_snippets(t)] + src_lines
-    for s in all_snips:
-        ds = dates_in(s)
-        pub = [x for x, acc in ds if not acc] or [x for x, acc in ds]
-        if not pub:
+    stale = []
+    groups = [source_snippets(t) for _, t in lines if t] + [[s] for s in src_lines]
+    for snips in groups:                              # one verdict per line: its newest publication date
+        best = None
+        for s in snips:
+            ds = dates_in(s)
+            pub = [x for x, acc in ds if not acc] or [x for x, acc in ds]
+            if pub and (best is None or max(pub) > best[0]):
+                best = (max(pub), s)
+        if not best:
             continue
-        y, mo = max(pub)
+        (y, mo), s = best
         age = (today.year - y) * 12 + (today.month - mo)
-        key = s.strip()[:60]
-        if key in seen:
-            continue
-        seen.add(key)
         if age > max_age:
             stale.append((age, s))
         elif age < -1:
@@ -839,7 +838,8 @@ def check_leftovers(d, final):
     found += [m.group(0) for m in HARD_LEFTOVER.finditer(full)]
     for m in BRACKET.finditer(full):
         inner = m.group(1)
-        if m.group(0) in found or re.search(r"(?:19|20)\d\d|https?:|www\.", inner) or len(inner.strip()) <= 2:
+        if m.group(0) in found or re.search(r"(?:19|20)\d\d|https?:|www\.", inner) or len(inner.strip()) <= 2 or \
+                inner.strip().startswith("לבדוק"):         # a visible "check" flag: reported by the source check
             continue
         if re.search(r"[א-ת]", inner) or re.fullmatch(r"[A-Z][\w ]{2,40}", inner):
             found.append(m.group(0))
@@ -871,7 +871,7 @@ def main():
     nf0 = 0
     check_lists(d, stats)
     for kind, t in d.lines:
-        if t and kind != "h" or (kind == "h" and t):
+        if t:
             check_equations(t, stats)
             check_percents(t, stats)
             check_month_year(t, stats)

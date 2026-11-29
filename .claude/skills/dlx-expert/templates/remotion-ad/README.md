@@ -28,10 +28,25 @@
 cp -r <skill>/templates/remotion-ad ./ad && cd ad && npm i
 # נכסים: public/products/*.png, public/site.png, public/logo_dark.png, public/music.wav, public/sfx/*.mp3
 node stills.mjs stills 2 45 110 175 235 300 370 430 490   # לוח סצנות מפריימים מרונדרים (שער 3)
-node render.mjs out/raw.mp4                                # רינדור מלא
+node render.mjs out/raw.mp4                                # רינדור מלא + out/raw.layout.json (מדידת פריסה)
+node render.mjs out/raw.mp4 AladinAd --layout-only         # רק מדידת פריסה, בלי וידאו (מהיר, לתיקונים)
 ```
 אחר כך: מאסטרינג סאונד (loudnorm ל-‎-14 LUFS + limiter ל-‎-1.8 dBTP, ראה `marketing-video.md`), ו-`qa_video.sh`,
 ו-`qa_crop.sh` על הטלפון, ו**מבקר נפרד** על כל דפי `review/`.
+
+## בדיקת פריסה אוטומטית (layout sidecar)
+`<QaProbe />` (`src/qa.tsx`) הוא הילד האחרון בשורש הקומפוזיציה. בזמן רינדור הוא מודד בכל פריים את התיבות של כל טקסט
+גלוי (תיבת הדיו האמיתית של האותיות, אחרי טרנספורמציות ו-overflow), של מסך הטלפון, של טבעות לחיצה ושל פסי כיסוי,
+ו-`render.mjs` כותב אותן ל-`<שם הסרטון>.layout.json` ליד הסרטון. `scripts/qa_video.sh` מוצא את הקובץ לבד
+(או `LAYOUT_JSON=<קובץ>` אם שם הסרטון השתנה אחרי מאסטרינג) ונכשל על: טקסט מחוץ לאזור הבטוח, טקסט על מסך הטלפון,
+וטבעת לחיצה או סמן שמכסים טקסט.
+- **מתייגים כל רכיב חדש:** `{...qa('screen', 'id')}` על האזור שמציג את המסך של מכשיר (טקסט בתוכו נחשב תוכן המסך),
+  `{...qa('overlay', 'id')}` על טבעת לחיצה / סמן / אצבע, `{...qa('mask', 'id')}` על פס אטום שמכסה חלק מהמסך,
+  `{...qa('text', 'id')}` לכותרת (לא חובה: כל טקסט גלוי נמדד גם בלי תיוג), `{...qa('screen-text', 'id')}` לטקסט של
+  המסך שמצויר מחוץ לאלמנט המסך. מכשיר מצולם (`<OffthreadVideo>` של טלפון אמיתי) — עוטפים את אזור המסך ב-div עם `qa('screen')`.
+- **בדיקה עצמית (4 שניות, בלי נכסים):** `PROPS='{"bad":true}' node render.mjs out/qa_bad.mp4 QaDemo` ← 3 כשלים;
+  `node render.mjs out/qa_good.mp4 QaDemo` ← עובר. אחר כך `python3 <skill>/scripts/qa_video_layout.py out/qa_bad.layout.json`.
+- הבדיקה רואה תיבות, לא פיקסלים: טקסט מתחת לשכבה שקופה למחצה, ניגודיות וקריאות — עדיין בעין של המבקר.
 
 ## גבולות התבנית (לומר ללקוח מראש)
 - אין בה אנשים. **השיא הרגשי** (בעל עסק שמחייך מול מדף מלא) דורש צילום אמיתי של הלקוח, או שוטים מכלי וידאו

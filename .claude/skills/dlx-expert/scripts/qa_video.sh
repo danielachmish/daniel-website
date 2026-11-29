@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # qa_video.sh <video> [outdir]
 # Mandatory video QA before delivery: metadata, key frames, cuts, contact sheet,
-# phone-size frames, loudness, true peak, spectrogram, silence. Prints PASS/WARN summary.
+# phone-size frames, loudness, true peak, spectrogram, silence, layout (safe zone / text on device screens /
+# tap rings over text). Prints PASS/WARN/FAIL summary.
+# env: LAYOUT_JSON=<file>  layout sidecar from templates/remotion-ad/render.mjs (default: <video stem>.layout.json
+#                          or <video>.layout.json next to the video). Without one: WARN + conservative OCR fallback.
+#      NO_AUDIO_OK=1       the video is intentionally silent: a silent audio track is a WARN instead of a FAIL.
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -124,6 +128,29 @@ E1=$(edge_at 1); E1=${E1:-0}
 echo; echo "=== OPENING CONTENT ==="
 echo "Edge density: frame 0 = $E0, frame 1s = $E1  (0 = empty frame; <1.5 = sparse)"
 
+# ---------- layout: safe zone, text on device screens, tap rings over text ----------
+echo; echo "=== LAYOUT ==="
+HERE_QV="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LAYOUT="${LAYOUT_JSON:-}"
+if [[ -z "$LAYOUT" ]]; then
+  for c in "${VIDEO%.*}.layout.json" "$VIDEO.layout.json"; do [[ -f "$c" ]] && LAYOUT="$c" && break; done
+fi
+declare -a LAYOUT_LINES=()
+if [[ -n "$LAYOUT" && -f "$LAYOUT" ]]; then
+  echo "Layout sidecar: $LAYOUT"
+  mapfile -t LAYOUT_LINES < <(python3 "$HERE_QV/qa_video_layout.py" "$LAYOUT" --video-duration "$DUR" 2>&1 || true)
+elif [[ -n "$LAYOUT" ]]; then
+  LAYOUT_LINES=("FAIL layout: LAYOUT_JSON=$LAYOUT does not exist")
+else
+  LAYOUT_LINES=("WARN layout NOT measured: no ${VIDEO%.*}.layout.json next to the video (render with templates/remotion-ad/render.mjs, or pass LAYOUT_JSON=<file>). Safe zone / text-on-screen / tap-ring checks rely on the OCR fallback and the critic")
+  if command -v tesseract >/dev/null; then
+    mapfile -t -O 1 LAYOUT_LINES < <(python3 "$HERE_QV/qa_video_layout.py" --ocr "$VIDEO" --ocr-dir "$OUT/ocr" 2>&1 || true)
+  else
+    LAYOUT_LINES+=("WARN ocr: tesseract not installed - no automatic safe-zone check at all")
+  fi
+fi
+printf '%s\n' "${LAYOUT_LINES[@]}"
+
 # ---------- music credits ----------
 VDIR=$(cd "$(dirname "$VIDEO")" && pwd)
 CREDITS=""
@@ -137,8 +164,19 @@ awk -v m="$MOTION" 'BEGIN{exit !(m<1.0)}' && warn "First 3s mostly static (YDIF 
 awk -v e="$E0" 'BEGIN{exit !(e<0.5)}' && fail "Frame 0 is empty (edge density $E0) - the thumbnail and the hook show nothing. Start on a strong, full frame" \
   || pass "Frame 0 has content (edge density $E0)"
 awk -v e="$E1" 'BEGIN{exit !(e<1.5)}' && warn "Frame at 1s is sparse (edge density $E1) - hook may be too slow" || true
+SILENT=0
+if [[ -n "$HAS_AUDIO" ]]; then
+  # -inf (digital silence) or below -40 LUFS: the track exists but nothing is audible
+  if [[ "$LUFS" == *inf* ]] || { [[ "$LUFS" =~ ^-?[0-9.]+$ ]] && awk -v l="$LUFS" 'BEGIN{exit !(l<-40)}'; }; then SILENT=1; fi
+fi
 if [[ -z "$HAS_AUDIO" ]]; then
   warn "No audio track"
+elif (( SILENT )); then
+  if [[ "${NO_AUDIO_OK:-0}" == "1" ]]; then
+    warn "Silent soundtrack (${LUFS} LUFS) - accepted because NO_AUDIO_OK=1 (intentionally silent video)"
+  else
+    fail "Silent soundtrack: integrated loudness ${LUFS} LUFS (< -40) - the audio track is empty. Mix in the music/voice, or set NO_AUDIO_OK=1 if the video is meant to be silent"
+  fi
 else
   if [[ "$LUFS" =~ ^-?[0-9.]+$ ]] && awk -v l="$LUFS" 'BEGIN{exit !(l<-16 || l>-12)}'; then
     fail "Loudness ${LUFS} LUFS outside -16..-12 (normalize to -14: see marketing-video.md audio recipe)"
@@ -149,6 +187,13 @@ else
   if [[ -n "$CREDITS" ]]; then pass "Music/asset credits found: $CREDITS"
   else fail "Audio present but no CREDITS.md next to the video - music source and license unproven (synthesized music is forbidden)"; fi
 fi
+for l in "${LAYOUT_LINES[@]}"; do
+  case "$l" in
+    FAIL\ *) fail "${l#FAIL }" ;;
+    WARN\ *) warn "${l#WARN }" ;;
+    PASS\ *) pass "${l#PASS }" ;;
+  esac
+done
 awk -v d="$DUR" 'BEGIN{exit !(d>60)}' && warn "Duration ${DUR}s > 60s - check it fits the platform" || pass "Duration ok for most platforms"
 
 echo; echo "=== SUMMARY ==="
@@ -208,5 +253,5 @@ if (( NFAIL > 0 )); then
   echo "RESULT: FAIL ($NFAIL) - do NOT deliver. Fix, re-render, re-run."
   exit 1
 fi
-echo "RESULT: TECHNICAL checks passed (cuts, loudness, peak, opening frame, credits). CONTENT IS NOT VERIFIED by this script."
+echo "RESULT: TECHNICAL checks passed (cuts, loudness, peak, opening frame, credits, layout boxes). CONTENT IS NOT VERIFIED by this script."
 echo "Do NOT write \"QA passed\" in the delivery based on this. Delivery requires: critic review of ALL review/ pages on THIS render, with zero auto-fail items, and the per-shot table filled."
