@@ -101,19 +101,20 @@
       "rows": 60,
       "key_col": "Phone",
       "print_rows": "used",
+      "freeze_cols": 2,
       "title": "משפחות: יתרה, מאז מתי, ותזכורת בלחיצה",
       "columns": [
-        {
-          "name": "Parent",
-          "label": "שם ההורה",
-          "type": "text",
-          "width": 16
-        },
         {
           "name": "Phone",
           "label": "טלפון הורה",
           "type": "phone",
           "width": 13
+        },
+        {
+          "name": "Parent",
+          "label": "שם ההורה",
+          "type": "text",
+          "width": 16
         },
         {
           "name": "Balance",
@@ -135,7 +136,7 @@
           "label": "מאז מתי",
           "type": "formula",
           "format": "text",
-          "width": 13,
+          "width": 15,
           "formula": "=IF({MonthsBehind}=0,\"\",IF(DATE(YEAR(AsOf),MONTH(AsOf)+1-{MonthsBehind},1)<DATE(YEAR(YearStart),MONTH(YearStart),1),\"מהשנה הקודמת\",TEXT(DATE(YEAR(AsOf),MONTH(AsOf)+1-{MonthsBehind},1),\"mm/yyyy\")))"
         },
         {
@@ -145,6 +146,12 @@
           "format": "int",
           "width": 9,
           "formula": "=IF({TuitionOpen}<=0,0,1+MIN((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+1,COUNTIF({Cum1}:{Cum12},\"<\"&{TuitionOpen})))"
+        },
+        {
+          "name": "Carry",
+          "label": "יתרה מהשנה הקודמת (+ חוב)",
+          "type": "money",
+          "width": 13
         },
         {
           "name": "ExtrasOpen",
@@ -161,12 +168,6 @@
           "format": "money",
           "width": 12,
           "formula": "={Carry}+{TuitionDue}-{PaidTuition}"
-        },
-        {
-          "name": "Carry",
-          "label": "יתרה מהשנה הקודמת (+ חוב)",
-          "type": "money",
-          "width": 13
         },
         {
           "name": "Kids",
@@ -267,33 +268,33 @@
       ],
       "sample": [
         [
-          "רונית לוי",
           "0501111111",
+          "רונית לוי",
           0
         ],
         [
-          "אבי כהן",
           "0522222222",
+          "אבי כהן",
           400
         ],
         [
-          "מאיה פרץ",
           "0543333333",
+          "מאיה פרץ",
           0
         ],
         [
-          "דני ביטון",
           "0524444444",
+          "דני ביטון",
           -200
         ],
         [
-          "שגית אזולאי",
           "0535555555",
+          "שגית אזולאי",
           900
         ],
         [
-          "יוסי מזרחי",
           "0506666666",
+          "יוסי מזרחי",
           0
         ]
       ]
