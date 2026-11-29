@@ -20,6 +20,7 @@ Formula tokens (inside "formula" / "first" strings):
   Bare names (e.g. PricePerDelivery) are scalar inputs, used as Excel defined names.
 
 "mode": "records" = a record workbook (a row per child / payment / customer), built by xlsx_records.py (see its header).
+  --starter (records only): the empty file the client works in - no sample rows, settings take their "starter" value.
 Spec options: "total_label" (header of column C, default "שנה (סה\"כ או סוף שנה)"); "audience": "personal" (two visible tabs:
 inputs + results; calculations / checks / how-to hidden, one "✔ הכל תקין" line stays on the results sheet);
 "annual": {"title", "rows": [{"label", "ref", "agg": "sum"|"last", "format"}]} = a year-by-year table on the results sheet for
@@ -701,10 +702,15 @@ class Builder:
 
 
 def main():
-    if len(sys.argv) != 3:
+    starter = "--starter" in sys.argv          # records: the empty file the client starts from (no sample rows)
+    argv = [a for a in sys.argv if a != "--starter"]
+    if len(argv) != 3:
         sys.exit(__doc__)
+    sys.argv = argv
     with open(sys.argv[1], encoding="utf-8") as f:
         spec = json.load(f)
+    if starter:
+        spec["starter"] = True
     if spec.get("mode") == "records":       # a row per child / payment / customer: xlsx_records.py
         import os
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
