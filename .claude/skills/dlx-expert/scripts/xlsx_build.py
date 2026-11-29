@@ -19,6 +19,7 @@ Formula tokens (inside "formula" / "first" strings):
   {Periods:row} the period labels of the calculations sheet
   Bare names (e.g. PricePerDelivery) are scalar inputs, used as Excel defined names.
 
+"mode": "records" = a record workbook (a row per child / payment / customer), built by xlsx_records.py (see its header).
 Spec options: "total_label" (header of column C, default "שנה (סה\"כ או סוף שנה)"); "audience": "personal" (two visible tabs:
 inputs + results; calculations / checks / how-to hidden, one "✔ הכל תקין" line stays on the results sheet);
 "annual": {"title", "rows": [{"label", "ref", "agg": "sum"|"last", "format"}]} = a year-by-year table on the results sheet for
@@ -703,6 +704,12 @@ def main():
         sys.exit(__doc__)
     with open(sys.argv[1], encoding="utf-8") as f:
         spec = json.load(f)
+    if spec.get("mode") == "records":       # a row per child / payment / customer: xlsx_records.py
+        import os
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import xlsx_records
+        xlsx_records.Records(spec).build(sys.argv[2])
+        return
     Builder(spec).build(sys.argv[2])
 
 

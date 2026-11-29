@@ -1,18 +1,34 @@
 #!/usr/bin/env node
-// qa_web.mjs <url-or-file-or-dir> [outdir] [--final]   (--final = delivery: placeholders, "לאשר", demo-mode forms FAIL)
-// Agency-grade web QA before delivery. Prints PASS/WARN/FAIL; exits 1 on any FAIL.
+// qa_web.mjs <url-or-file-or-dir> [outdir] [--final] [--prototype] [--private]
+//            [--login <config.json> [--user A]] [--storage <state.json>] [--pages /a,/b | --pages @list.txt]
+//   --final      delivery: placeholders, "לאשר", demo mode/demo data FAIL (without it: WARN, for drafts)
+//   --prototype  a prototype delivery: demo data and demo-mode forms marked as such are WARN, not FAIL (placeholders still FAIL with --final)
+//   --private    treat every page as private (no SEO checks). Pages are private anyway when they say noindex, or
+//                when an anonymous request is redirected to a login / refused (auto-detected per page)
+//   --login      log in before the checks, with the SAME login format as qa_authz.mjs: either a qa_authz config
+//                (users.<--user>.login / cookie / headers + whoami, default user A) or {baseUrl, login, whoami}
+//   --storage    a Playwright storageState file (cookies) instead of --login
+//   --pages      more pages to check (staff screens behind the login). Without --pages and with a qa_authz config for
+//                user A, the config's "pages" list is used. Each page gets its own sub-folder in outdir
+// Agency-grade web QA before delivery. Prints PASS/WARN/FAIL (INFO = not checked, with the reason); exits 1 on any FAIL.
 //  - Screenshots (full + first screen) at 360 / 390 / 768 / 1440
-//  - Console errors, failed same-origin requests
+//  - Console errors (incl. the page's own CSP blocking its scripts), failed same-origin requests
 //  - Horizontal overflow / elements sticking out (every width)
 //  - Tap targets >= 44x44 on phone (inline text links exempt), body text >= 16px on phone, inputs >= 16px (iOS zoom)
-//  - Real-pixel text contrast (WCAG AA 4.5:1, large text 3:1), measured against the rendered background
-//  - Perf budget under Lighthouse-like mobile throttling (1.6 Mbps, 150 ms RTT, 4x CPU): LCP, CLS, TBT, page weight
+//  - Real-pixel text contrast (WCAG AA 4.5:1, large text 3:1), measured against the rendered background; invisible
+//    text (closed <details>, display:none, visibility:hidden, content-visibility, zero size, off screen) is skipped
+//  - Perf budget under Lighthouse-like mobile throttling (1.6 Mbps, 150 ms RTT, 4x CPU): LCP, CLS, TBT, page weight.
+//    This is the free substitute for a Lighthouse performance run (same lab profile); axe-core is the engine of
+//    Lighthouse's accessibility score
 //  - Images: alt, width/height, lazy below the fold, modern format, oversized files
 //  - Headings (one H1, no skipped levels), lang/dir, skip link, visible focus on keyboard Tab
-//  - SEO: title, description, canonical, Open Graph, valid JSON-LD, favicon
-//  - Lead form: empty submit must show errors, labels, autocomplete, honeypot, "demo mode" left on
-//  - Leftover placeholders ([...], לאשר, lorem) and persistent mobile CTA
+//  - SEO (public pages only): title, description, canonical, Open Graph, valid JSON-LD, favicon
+//  - Forms, by kind: lead (contact/booking: empty submit errors, valid submit, server failure, honeypot, demo mode),
+//    login (empty submit, wrong password shows an error), other (never submitted). JS forms and full-page POST forms
+//  - Leftover placeholders ([...], לאשר, lorem), demo data markers (data-demo, "נתוני הדגמה"), persistent mobile CTA
 //  - axe-core (WCAG 2.2 AA rules) when installed (npm i -g axe-core; NODE_PATH=$(npm root -g))
+// The page's Content-Security-Policy stays ON: the checker injects its CSS and axe through the DevTools protocol
+// (CSSOM / Runtime.evaluate), which CSP does not block, so a strict CSP neither crashes the check nor gets hidden.
 // Writes qa_report.json next to the screenshots.
 import { createRequire } from 'module';
 import fs from 'fs';
@@ -29,12 +45,23 @@ try { const axePath = (() => { for (const base of [import.meta.url, path.join(pr
   try { return createRequire(base).resolve('axe-core/axe.min.js'); } catch {} } return null; })();
   if (axePath) axeSource = fs.readFileSync(axePath, 'utf8'); } catch {}
 
+// ---------- arguments ----------
+const argv = process.argv.slice(2), positional = [], opt = {};
+const VALUED = new Set(['--login', '--user', '--storage', '--pages']);
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (VALUED.has(a)) opt[a.slice(2)] = argv[++i];
+  else if (a.startsWith('--')) opt[a.slice(2)] = true;
+  else positional.push(a);
+}
 // --final = מסירה ללקוח / עלייה לאוויר: טקסט זמני, "לאשר" וטופס במצב הדגמה הופכים ל-FAIL (בלי הדגל: WARN, לטיוטה)
-const FINAL = process.argv.includes('--final') || process.env.QA_FINAL === '1';
-const [target, outArg] = process.argv.slice(2).filter(a => a !== '--final');
-if (!target) { console.error('Usage: node qa_web.mjs <url-or-file-or-dir> [outdir] [--final]'); process.exit(2); }
-const OUT = path.resolve(outArg || './qa_web_out');
-fs.mkdirSync(OUT, { recursive: true });
+const FINAL = !!opt.final || process.env.QA_FINAL === '1';
+// --prototype = מסירת אב-טיפוס: נתוני הדגמה מסומנים וטופס במצב הדגמה הם WARN גם עם --final
+const PROTOTYPE = !!opt.prototype || process.env.QA_PROTOTYPE === '1';
+const [target, outArg] = positional;
+if (!target) { console.error('Usage: node qa_web.mjs <url-or-file-or-dir> [outdir] [--final] [--prototype] [--private] [--login cfg.json [--user A]] [--storage state.json] [--pages /a,/b]'); process.exit(2); }
+const OUT_ROOT = path.resolve(outArg || './qa_web_out');
+fs.mkdirSync(OUT_ROOT, { recursive: true });
 
 // Local files are served over a tiny in-process http server (file:// breaks fetch, CORS, transferSize).
 let server = null;

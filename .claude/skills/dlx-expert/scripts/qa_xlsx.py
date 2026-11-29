@@ -334,6 +334,85 @@ def refs_in(f, here):
         yield (sheet.replace("''", "'") if sheet else here), m.group(3).replace("$", "")
 
 
+def _first_arg(f, start):
+    """Text of the first argument of the function call whose "(" is at f[start]."""
+    depth, i, q = 0, start, False
+    while i < len(f):
+        ch = f[i]
+        if ch == '"':
+            q = not q
+        elif not q:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    return f[start + 1:i], i
+            elif ch in ",;" and depth == 1:
+                return f[start + 1:i], None
+        i += 1
+    return None, None
+
+
+def check_links(src, out, lo, links, wv):
+    """Every HYPERLINK's target, computed: <= 255 characters (Excel's limit: a longer link silently does nothing) and
+    a real scheme (https / http / mailto / tel). The first argument of each HYPERLINK is written into a copy and
+    recalculated, so the check sees the URL the client will click (e.g. a wa.me reminder with the family's message)."""
+    wm = openpyxl.load_workbook(src)
+    probe = []
+    for sh, co, f in links:
+        k = f.upper().find("HYPERLINK(")
+        arg, _ = _first_arg(f, k + len("HYPERLINK"))
+        if arg is None:
+            continue
+        # keep the formula's conditions: replace the HYPERLINK(...) call by its first argument only
+        full_end = None
+        depth, q = 0, False
+        for i in range(k + len("HYPERLINK"), len(f)):
+            if f[i] == '"':
+                q = not q
+            elif not q and f[i] == "(":
+                depth += 1
+            elif not q and f[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    full_end = i
+                    break
+        if full_end is None:
+            continue
+        wm[sh][co].value = f[:k] + "(" + arg + ")" + f[full_end + 1:]
+        probe.append((sh, co))
+    if not probe:
+        return
+    mp = out / "links_probe.xlsx"
+    wm.save(mp)
+    saved, _ = lo.recalc(mp)
+    if not saved:
+        W("HYPERLINK targets not checked (LibreOffice did not recalculate the probe copy)")
+        return
+    wl = openpyxl.load_workbook(mp, data_only=True)
+    long_, bad_, n_ = [], [], 0
+    for sh, co in probe:
+        u = wl[sh][co].value
+        if not isinstance(u, str) or not u:
+            continue
+        n_ += 1
+        if len(u) > 255:
+            long_.append(f"{sh}!{co} ({len(u)} chars)")
+        if not re.match(r"^(https?://|mailto:|tel:)", u):
+            bad_.append(f"{sh}!{co} '{u[:40]}'")
+        elif "wa.me/" in u and not re.search(r"wa\.me/972[1-9]\d{7,8}(?:\?|$)", u):
+            bad_.append(f"{sh}!{co} wa.me number not in 972XXXXXXXXX form: '{u[:40]}'")
+    mp.unlink(missing_ok=True)
+    if long_:
+        F(f"{len(long_)} link(s) over Excel's 255-character HYPERLINK limit (the click does nothing): " + ", ".join(long_[:5])
+          + ". Shorten the message text")
+    if bad_:
+        F(f"{len(bad_)} link(s) with a wrong address: " + " | ".join(bad_[:5]))
+    if n_ and not long_ and not bad_:
+        P(f"{n_} computed link(s): valid address and within 255 characters")
+
+
 def export_numbers(wf, wv, path):
     """numbers.json: every named single-cell result (KPIs) with its row label, value and the text Excel shows.
     One source of numbers for the documents and the deck (business-strategy.md)."""
@@ -400,7 +479,7 @@ def finalize(src, recalculated, dst):
                             c.set("t", "b"); v.text = "1" if val else "0"
                         elif isinstance(val, (int, float)):
                             c.attrib.pop("t", None); v.text = repr(float(val)) if isinstance(val, float) else str(val)
-                        elif isinstance(val, datetime.datetime):
+                        elif isinstance(val, (datetime.datetime, datetime.date, datetime.time, datetime.timedelta)):
                             from openpyxl.utils.datetime import to_excel
                             c.attrib.pop("t", None); v.text = repr(float(to_excel(val)))
                         elif isinstance(val, str) and val.startswith("#"):
@@ -455,6 +534,15 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     print(f"QA {src}")
     wf = openpyxl.load_workbook(src)                       # formulas
+    # record sheets (a row per child / payment / customer; xlsx_build "mode": "records" names their data ranges
+    # QA_Records_<table>): one formula per COLUMN, typed values are data entries, mutation by column
+    record_sheets = set()
+    for n_, d_ in wf.defined_names.items():
+        if n_.startswith("QA_Records_"):
+            try:
+                record_sheets |= {sh_ for sh_, _ in d_.destinations}
+            except Exception:
+                pass
     lo = LO() if shutil.which("soffice") else None
     rc, err = recalc(src, out, lo)
     if err:
@@ -555,7 +643,23 @@ def main():
     # FAST: one formula across each row. Row totals (aggregate of the own row, or a far link to its end) are set
     # aside; in every run of >=3 adjacent formulas, all cells after the first must share one R1C1 pattern.
     incons, runs_checked = [], 0
+    colmap = {}
     for (sh, row), cells in rowmap.items():
+        if sh in record_sheets:
+            for col, pat, f, coord in cells:
+                colmap.setdefault((sh, col), []).append((row, r1c1(f, row, col), f, coord))
+    for (sh, col), cells in colmap.items():      # records: every row of a column shares one formula
+        cells.sort()
+        runs_checked += 1
+        pats = [x[1] for x in cells]
+        common = max(set(pats), key=pats.count)
+        model = next(x[3] for x in cells if x[1] == common)
+        for x in cells:
+            if x[1] != common:
+                incons.append(f"{sh}!{x[3]} {x[2][:60]} (column pattern: like {model})")
+    for (sh, row), cells in rowmap.items():
+        if sh in record_sheets:
+            continue
         body = []
         for col, pat, f, coord in sorted(cells):
             n_cells, n_refs = same_row_refs(f, row)
@@ -671,7 +775,15 @@ def main():
             shadow_sheets |= {sh_ for sh_, _ in names["QA_ShadowSheet"].destinations}
         # hidden calculation sheets (audience "personal") are mutated too; only the hidden copy is not
         cand = [(sh, row, cells) for (sh, row), cells in rowmap.items()
-                if sh not in check_sheets and sh not in shadow_sheets and len(cells) >= 3]
+                if sh not in check_sheets and sh not in shadow_sheets and sh not in record_sheets and len(cells) >= 3]
+        # record sheets: one cell per formula COLUMN, on a row that holds a real number or date (text columns such as
+        # names and links are not mutated; empty capacity rows are not "untested")
+        for (sh_, col_), cells_ in colmap.items():
+            for row_, _, f_, co_ in cells_:
+                v_ = wv[sh_][co_].value
+                if isinstance(v_, (int, float, datetime.datetime)) and not isinstance(v_, bool) and v_ != 0:
+                    cand.append((sh_, row_, [(col_, None, f_, co_)]))
+                    break
         # single named result cells (dashboard KPIs) must be guarded too
         for n_, d_ in names.items():
             try:
@@ -771,8 +883,8 @@ def main():
         clash = formula_sigs.get(main_sig, [])
         if clash and main_sig[0] not in ("None", "00000000"):
             F(f"{len(clash)} formula cell(s) styled exactly like inputs (user will type over them): {', '.join(clash[:8])}")
-        in_sheets = sorted({t[0] for t in main_cells})
-        if len(in_sheets) > 1:
+        in_sheets = sorted({t[0] for t in main_cells} - record_sheets)
+        if len(in_sheets) > 1 and not record_sheets:
             W(f"input cells spread over {len(in_sheets)} sheets ({', '.join(in_sheets)}): FAST keeps assumptions in one place")
         # protection / validation
         dv_cells = {}
@@ -874,6 +986,57 @@ def main():
                     fmt_bad.append(f"{ws.title}!{c.coordinate} '{c.number_format}' divides the number by 1,000 for display")
     (F(f"{len(fmt_bad)} cell(s) with a format that hides the sign or scale: " + " | ".join(fmt_bad[:5])) if fmt_bad
      else P("number formats show every sign and scale"))
+
+    # ---- record workbooks: phone numbers as text, dropdown sources, HYPERLINK targets ----
+    phone_bad = []
+    for ws in wf.worksheets:
+        for row in ws.iter_rows(min_row=1, max_row=6):
+            for h in row:
+                if isinstance(h.value, str) and re.search(r"טלפון|נייד|phone|mobile", h.value, re.I) and \
+                        not h.value.startswith("="):
+                    for r_ in range(h.row + 1, ws.max_row + 1):
+                        v_ = ws.cell(row=r_, column=h.column).value
+                        if isinstance(v_, (int, float)) and not isinstance(v_, bool):
+                            phone_bad.append(f"{ws.title}!{get_column_letter(h.column)}{r_}={v_}")
+    if phone_bad:
+        F(f"{len(phone_bad)} phone number(s) stored as numbers (the leading 0 is lost, wa.me links break): "
+          + ", ".join(phone_bad[:6]) + ". Store phones as text")
+    dd_bad, n_dd = [], 0
+    for ws in wf.worksheets:
+        for dv in ws.data_validations.dataValidation:
+            if dv.type != "list" or not dv.formula1:
+                continue
+            n_dd += 1
+            src_ = dv.formula1.lstrip("=")
+            if src_.startswith('"'):
+                continue
+            vals_ = []
+            if src_ in names:
+                try:
+                    for sh_, co_ in names[src_].destinations:
+                        c1, r1, c2, r2 = range_boundaries(co_.replace("$", ""))
+                        vals_ += [wf[sh_].cell(row=r, column=c).value for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
+                except Exception:
+                    vals_ = []
+            elif "!" in src_ or re.match(r"\$?[A-Z]+\$?\d+", src_):
+                sh_, co_ = (src_.rsplit("!", 1) if "!" in src_ else (ws.title, src_))
+                sh_ = sh_.strip("'").replace("''", "'")
+                if sh_ in wf.sheetnames:
+                    try:
+                        c1, r1, c2, r2 = range_boundaries(co_.replace("$", ""))
+                        vals_ = [wf[sh_].cell(row=r, column=c).value for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
+                    except Exception:
+                        vals_ = []
+            if not any(v is not None and str(v).strip() for v in vals_):
+                dd_bad.append(f"{ws.title}!{str(dv.sqref).split()[0]} -> {dv.formula1}")
+    if dd_bad:
+        F(f"{len(dd_bad)} dropdown(s) whose list is missing or empty: " + " | ".join(dd_bad[:5]))
+    elif n_dd:
+        P(f"{n_dd} dropdown(s) point at lists that exist and have values")
+    links = [(ws.title, c.coordinate, c.value) for ws in wf.worksheets for r_ in ws.iter_rows() for c in r_
+             if isinstance(c.value, str) and "HYPERLINK(" in c.value.upper()]
+    if links and lo and wv:
+        check_links(src, out, lo, links, wv)
 
     # ---- phone: Google Sheets / Excel on a phone open the first sheet at ~6 columns x ~15 rows ----
     dash = next((w for w in wf.worksheets if w.sheet_state == "visible"), None)
