@@ -718,11 +718,12 @@ def check_itinerary_meta(meta):
     for dy in it.get("days", []):
         h = dy.get("hours")
         if h is not None and it.get("kids") and h > lim:
-            long_days.append(f"{dy['title'][:22]}: {h:g} שעות" + (" (סוף משוער: שעה אחרי הפריט האחרון)"
-                                                                if dy.get("end_assumed") else ""))
+            long_days.append(f"{dy['title'][:22]}: {h:g} שעות פעילות" +
+                             (f", בלי {dy['rest_hours']:g} שעות מנוחה" if dy.get("rest_hours") else "") +
+                             (" (הפריט האחרון נספר כשעה: להוסיף until)" if dy.get("end_assumed") else ""))
     for x in long_days:
-        log("WARN", f"יום ארוך מדי עם ילדים ({x}, מעל {lim:g}): להוריד עוגן או להכניס מנוחה בצהריים. "
-                    "\"max_day_hours\" ב-spec אם זה מכוון")
+        log("WARN", f"יום ארוך מדי עם ילדים ({x}, מעל {lim:g}): להוריד עוגן או להכניס מנוחה בצהריים "
+                    "(פריט עם \"rest\": true לא נספר). \"max_day_hours\" ב-spec אם זה מכוון")
     if it.get("days") and not long_days:
         hrs = [d["hours"] for d in it["days"] if d.get("hours") is not None]
         if hrs:

@@ -10,8 +10,9 @@ Spec "type": cv | quote | letter | plan | itinerary   (examples: templates/docum
   itinerary  a trip / event plan read on a PHONE: A5 pages, 11.5pt body, each day on its own page (a "card") with
              times, links to book, plan B; book-now list, budget table with a computed total, safety, sources;
              "budget_b": a second budget version (own page, own computed total); "lodging": "where to sleep" page
-             (options with price range + search date, a cheaper alternative); item "until" / day "until" = end time
-             (activity hours per day are stored for qa_text: WARN over "max_day_hours", default 7, with kids)
+             (options with price range + search date, a cheaper alternative); item "until" = end time, "rest": true
+             = a rest / meal / hotel-pool block that is not counted (activity hours per day are stored for qa_text:
+             WARN over "max_day_hours", default 7, with kids)
   Links: any {"text", "url"} (sources, booking links, "link" on an item) becomes a clickable link in Word and the PDF
   --pdf          also render out.pdf next to the docx with LibreOffice (needs soffice + the fonts installed:
                  bash templates/documents/install_fonts.sh) AND fit it: a CV scales up to fill its page (body
@@ -590,25 +591,37 @@ def _hours(t):
     return int(m.group(1)) + int(m.group(2)) / 60 if m else None
 
 
+REST_KIND = re.compile(r"מנוחה|ארוחת|ארוחה|בריכה במלון|במלון|צהריים במלון|rest|meal|lunch|dinner|pool", re.I)
+
+
 def itinerary_meta(spec):
-    """Per day: first start, end of the last activity ("until" on the item or the day; else last start + 1 hour,
-    stated as an assumption), hours out, plan B text. With kids the limit is spec "max_day_hours" (default 7)."""
+    """Per day: activity hours = the sum of the activity blocks only. A block runs from its "time" to its "until",
+    else to the next item's time, else (the last item) one hour, stated as an assumption. Items marked "rest": true
+    (or "kind": "מנוחה" / "ארוחה") are not counted: a midday rest at the hotel is the point, not a load.
+    With kids the limit is spec "max_day_hours" (default 7)."""
     kids = spec.get("kids")
     if kids is None:
         kids = bool(re.search(r"ילד|ילדה|ילדים|תינוק|kids?|children", str(spec.get("travellers", "")), re.I))
     days = []
     for n, day in enumerate(spec.get("days", []), 1):
-        times = [(_hours(it.get("time")), _hours(it.get("until"))) for it in day.get("items", [])]
-        starts = [a for a, _ in times if a is not None]
-        end, assumed = _hours(day.get("until")), False
-        if end is None and starts:
-            last_a, last_b = [(a, b) for a, b in times if a is not None][-1]
-            end = max([b for _, b in times if b is not None] + [last_b if last_b is not None else last_a + 1])
-            assumed = last_b is None
+        items = [it for it in day.get("items", []) if _hours(it.get("time")) is not None]
+        total, assumed, rest = 0.0, False, 0.0
+        for k, it in enumerate(items):
+            a0 = _hours(it["time"])
+            end = _hours(it.get("until"))
+            if end is None:
+                end = _hours(items[k + 1]["time"]) if k + 1 < len(items) else None
+            if end is None:
+                end, assumed = a0 + 1, True
+            dur = max(0.0, end - a0)
+            if it.get("rest") or REST_KIND.search(str(it.get("kind", ""))):
+                rest += dur
+            else:
+                total += dur
         pb = day.get("plan_b") or []
-        days.append({"n": n, "title": day.get("title", ""), "start": min(starts) if starts else None, "end": end,
-                     "end_assumed": assumed,
-                     "hours": round(end - min(starts), 2) if starts and end is not None else None,
+        days.append({"n": n, "title": day.get("title", ""), "start": _hours(items[0]["time"]) if items else None,
+                     "end_assumed": assumed, "rest_hours": round(rest, 2),
+                     "hours": round(total, 2) if items else None,
                      "plan_b": pb if isinstance(pb, list) else [pb]})
     return {"kids": kids, "max_day_hours": spec.get("max_day_hours", 7), "days": days}
 
