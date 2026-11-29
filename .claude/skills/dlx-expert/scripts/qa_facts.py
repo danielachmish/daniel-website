@@ -76,6 +76,11 @@ class Doc:
 
     def __init__(self):
         self.lines, self.tables = [], []
+        self.row_head = {}        # line index of a table row -> that table's header (context for the source check)
+        self._tbl_end = set()
+
+    def tables_end_at(self, n):
+        return n in self._tbl_end
 
 
 def read_md(path):
@@ -93,6 +98,13 @@ def read_md(path):
                 i += 1
             add_table(d, rows)
             continue
+        prev = d.lines[-1] if d.lines else None
+        if line.strip() and prev and prev[0] == "p" and prev[1] and not d.tables_end_at(len(d.lines)) and (
+                re.match(r"^\s*(?:=|≈|×|\+|÷|כפול|ועוד|פחות|שווה)\s", line) or re.search(r"(?:=|≈|×|\+|÷)\s*$", prev[1])
+                or (re.match(r"^\s{2,}\S", raw[i]) and not re.match(r"^\s*(?:[-*+•]|\d{1,2}[.)])\s", line))):
+            d.lines[-1] = ("p", prev[1] + " " + md_strip(line))   # one paragraph wrapped over two lines
+            i += 1
+            continue
         if not line.strip():
             d.lines.append(("b", ""))
         elif re.match(r"^\s*#{1,6}\s", line):
@@ -108,6 +120,7 @@ def add_table(d, rows):
         return
     d.tables.append(rows)
     head = rows[0]
+    head_txt = " | ".join(head)
     src_cols = {j for j, h in enumerate(head) if re.search(r"מקור|source|reference", h, re.I)}
     for r in rows:
         parts = []
@@ -116,8 +129,11 @@ def add_table(d, rows):
                 parts.append("מקור: " + c)
             else:
                 parts.append(c)
+        if r is not head:
+            d.row_head[len(d.lines)] = head_txt
         d.lines.append(("r", " | ".join(parts)))
     d.lines.append(("b", ""))
+    d._tbl_end.add(len(d.lines))
 
 
 def read_docx(path):
@@ -165,7 +181,7 @@ NUM = re.compile(
     r"(?P<n>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![.,/:]\d)(?![\d])"
     r"(?:\s?(?P<scale>מיליארד|מיליון|מלש\"ח|אלפים|אלף|מ'(?=\s*[₪$€]|\s*ש)|thousand|million|billion|bn|mn|[KkMB](?![\w']))(?![\w\"]))?"
     r"(?:\s?(?P<pct>%))?"
-    r"(?:\s?(?P<cur2>₪|ש\"ח|ש״ח|שקלים|שקל|NIS|ILS|USD|EUR|\$|€)(?![\w]))?")
+    r"(?:\s?(?P<cur2>₪|ש\"ח|ש״ח|שקלים|שקל|אירו|יורו|דולרים|דולר|NIS|ILS|USD|EUR|\$|€)(?![\w]))?")
 APPROX = re.compile(r"(?:כ-?|כ־|~|≈|בערך\s|about\s|approx\.?\s|around\s|roughly\s|כמעט\s)\s*[₪$€]?\s*$", re.I)
 
 
@@ -389,7 +405,27 @@ EQ = re.compile(r"^[^\d;.!?]{0,25}?\s*(?P<eq>=|≈|~=|נשאר(?:ים|ות|ה)?|
                 r"(?:כ-?|~)?\s*[₪$€]?\s*$")
 
 
+# fractions are written with many decimals: a number word is exact, so it carries no rounding slack
+HE_NUM_WORDS = {"חצי": "0.500000", "רבע": "0.250000", "שליש": "0.333333", "אחד": "1", "אחת": "1", "שניים": "2", "שתיים": "2",
+                "שני": "2", "שתי": "2", "שלוש": "3", "שלושה": "3", "ארבע": "4", "ארבעה": "4", "חמש": "5", "חמישה": "5",
+                "שש": "6", "שישה": "6", "שבע": "7", "שבעה": "7", "שמונה": "8", "תשע": "9", "תשעה": "9", "עשר": "10",
+                "עשרה": "10"}
+_W = "|".join(sorted(HE_NUM_WORDS, key=len, reverse=True))
+_OPS = r"(?:[×xX*+/÷=≈−]|כפול|ועוד|פחות|חלקי|פלוס|שווה)"
+WORD_AFTER_OP = re.compile(rf"(?P<op>{_OPS})(?P<sp>\s+)(?P<w>{_W})(?=\s|$|[.,;])")
+WORD_BEFORE_OP = re.compile(rf"(?<![\w\u0590-\u05FF])(?P<w>{_W})(?P<rest>\s+[\u0590-\u05FF]{{0,8}}\s*{_OPS}\s)")
+
+
+def words_to_digits(line):
+    """'22 × חצי דקה = 11 דקות' -> '22 × 0.5 דקה = 11 דקות'. Only a number word right next to an operator is
+    replaced ('שני' alone is also Monday / 'second')."""
+    line = WORD_AFTER_OP.sub(lambda m: m.group("op") + m.group("sp") + HE_NUM_WORDS[m.group("w")], line)
+    return WORD_BEFORE_OP.sub(lambda m: HE_NUM_WORDS[m.group("w")] + m.group("rest"), line)
+
+
 def check_equations(line, stats):
+    orig = line                   # messages quote the line as written
+    line = words_to_digits(line)
     ns = nums(line)
     i = 0
     while i < len(ns):
@@ -414,7 +450,7 @@ def check_equations(line, stats):
                 and re.search(r"\s[–-]\s", ns[i].raw):
             a, res = ns[i], ns[j + 1]
             r = type("R", (), {"v": res.v, "half": res.tol(), "raw": res.raw})()
-            _eval_check(line, [a.lo, a.hi], ["-"], [a.half, a.half], r, stats, approx=a.approx or res.approx)
+            _eval_check(orig, [a.lo, a.hi], ["-"], [a.half, a.half], r, stats, approx=a.approx or res.approx)
             i = j + 2
             continue
         if ops and j + 1 < len(ns) and EQ.match(line[ns[j].end:ns[j + 1].start]):
@@ -433,7 +469,7 @@ def check_equations(line, stats):
             r.v = res.v / 100 if res.pct else res.v
             r.half = (res.tol() / 100) if res.pct else res.tol()
             r.raw = res.raw
-            _eval_check(line, vals, ops, halves, r, stats,
+            _eval_check(orig, vals, ops, halves, r, stats,
                         approx=eqsym in ("≈", "~=") or res.approx or any(t.approx for t in terms))
             i = j + 2
             continue
@@ -673,6 +709,12 @@ OWN = re.compile(r"לפי הלקוח|לפי נתוני הלקוח|מהלקוח|�
                  r"הנחות:|הערכה שלנו|הערכה:|דוגמת חישוב|להמחשה|\bיעד\b|יעדים|\bתחזית\b|מתוכנן|"
                  r"\(הלקוח\)|\(client\)|assumption|assumed|client data|per client|according to the client|our data|"
                  r"illustrative|example calculation|\btarget\b|forecast|projection", re.I)
+# a price of someone else's product per period ("Morning, מסלול Basic, 29 ₪ לחודש", "כ-29 אירו לחודש"): a fact about
+# the world even without a market word, when the line (or its table header) names a product or service
+PRICE_PERIOD = re.compile(r"(?:[₪$€]\s?\d|\d[\d,.]*\s?(?:₪|ש\"ח|אירו|יורו|דולר|€|\$))[^|]{0,20}?"
+                          r"(?:לחודש|בחודש|לשנה|בשנה|ללילה|לאדם|למשתמש|לכרטיס|/חודש|a month|per month|/mo\b|per year|/yr\b)",
+                          re.I)
+PRODUCT = re.compile(r"\b[A-Z][A-Za-z0-9]{2,}\b|אפליקצי|תוכנ[הת]|שירות|מנוי|מסלול|חבילת|מלון|טיסה|השכרת", re.I)
 CHECK_MARK = re.compile(r"\[?לבדוק\b|\bto verify\b|\bTBC\b|\bverify\b", re.I)
 URL = re.compile(r"https?://\S+|www\.\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:gov\.il|co\.il|org\.il|ac\.il|muni\.il|gov|com|org|net|io)"
                  r"(?:/\S*)?", re.I)
@@ -761,17 +803,18 @@ def check_sources(d, final, max_age, today, stats):
     in_src = False
     src_lines, foot = [], {}
     found_src_section = False
+    empty_src_head = False
     for kind, t in lines:
         if kind == "h":
             in_src = bool(SRC_HEAD.search(t))
-            found_src_section = found_src_section or in_src
+            empty_src_head = empty_src_head or in_src
             continue
         if kind == "p" and (SRC_HEAD.fullmatch(t.strip(" :")) or SRC_HEAD_LINE.match(t)):
             in_src = True
-            found_src_section = True
+            empty_src_head = True
             continue
-        if kind == "h" and in_src:
-            found_src_section = True
+        if in_src and t and (URL.search(t) or dates_in(t) or len(t.strip()) >= 8):
+            found_src_section = True          # a sources heading counts only with at least one source line under it
         if in_src and t:
             src_lines.append(t)
             m = re.match(r"^\s*\[\^?(\d{1,2})\]:?|^\s*(\d{1,2})[.)]\s", t)
@@ -798,12 +841,15 @@ def check_sources(d, final, max_age, today, stats):
         body = URL.sub(" ", body)
         body = re.sub(r"^\s*\d{1,2}[.)]\s", "", body)
         body = FOOTREF.sub(" ", body)
+        if kind == "r":               # a table row: a cell marked as the client's own / an estimate is dropped, not the row
+            body = " | ".join(c for c in body.split(" | ") if not OWN.search(c))
         subst = [n for n in nums(body) if not is_year(n) and not internal_count(n, body)]
-        if not subst or not EXTERNAL.search(body):
+        ctx = body + " " + d.row_head.get(i, "")
+        if not subst or not (EXTERNAL.search(body) or (PRICE_PERIOD.search(body) and PRODUCT.search(ctx + " " + t))):
             continue
         if kind == "h" and not any(n.cur or n.pct or n.scale != 1 for n in subst):
             continue
-        if OWN.search(t):
+        if kind != "r" and OWN.search(t):
             continue
         # VAT / standard rate lines are arithmetic, not a market claim
         if VAT.search(body) and all(n.pct and n.v == 18 for n in subst):
@@ -827,10 +873,18 @@ def check_sources(d, final, max_age, today, stats):
                 near.append(foot[key])
         if not near:
             keys = {n.raw.replace("₪", "").strip() for n in subst if len(n.raw) >= 2}
-            for s in src_lines:
-                if any(k and k in s for k in keys):
+            for s in src_lines:          # the number itself, not digits inside a date ("20" in "11/2026")
+                if any(k and re.search(r"(?<![\d.,/])" + re.escape(k) + r"(?![\d/]|[.,]\d)", s) for k in keys):
                     near.append(s)
                     break
+        if not near:                     # the product named in the line or its table header has a source line
+            brands = set(re.findall(r"\b[A-Z][A-Za-z0-9]{3,}\b", ctx)) - {"Basic", "Best", "Pro", "Plus", "Free"}
+            for s in src_lines:
+                if any(re.search(rf"\b{re.escape(b)}\b", s) for b in brands):
+                    near.append(s)
+                    break
+        if near and not any(dates_in(s) for s in near) and URL.search(t) and any(acc for _, acc in dates_in(t)):
+            near.append(t)            # "€9.50, נבדק 11/2026, [ferryhopper.com](...)": the date before the link counts
         if not near:
             unsourced.append(t)
         elif not any(dates_in(s) for s in near):
@@ -844,6 +898,8 @@ def check_sources(d, final, max_age, today, stats):
         log(lvl, f"מקור בלי תאריך (שנת פרסום או 'נבדק 11/2026'): '{t.strip()[:80]}'")
     for t in tocheck[:8]:
         log("WARN", f"מסומן 'לבדוק' (מותר רק אם זה ברשימת 'לעשות עכשיו' של הלקוח): '{t.strip()[:70]}'")
+    if claims and not found_src_section and empty_src_head:
+        log("WARN", "יש כותרת 'מקורות' בלי אף מקור מתחתיה: לכל נתון שורה עם מקור, קישור ותאריך")
     if claims and not found_src_section:
         log("WARN", f"{claims} נתונים חיצוניים ואין פרק 'מקורות' במסמך (כותרת או שורה שמתחילה ב'מקורות'): "
                     "רשימת מקורות מרוכזת בסוף, עם קישור ותאריך לכל אחד")
@@ -873,6 +929,72 @@ def check_sources(d, final, max_age, today, stats):
     for age, s in stale[:10]:
         log("WARN", f"מקור ישן ({age // 12} שנים ו-{age % 12} חודשים, מעל {max_age} חודשים): '{s.strip()[:70]}'. "
                     "לחפש נתון עדכני או לכתוב למה זה הנתון האחרון")
+
+
+# ---------------------------------------------------------------- weekday next to a date
+HE_WD = {"ראשון": 6, "שני": 0, "שלישי": 1, "רביעי": 2, "חמישי": 3, "שישי": 4, "שבת": 5}
+EN_WD = {"sun": 6, "mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5}
+HE_WD_NAMES = ["שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת", "ראשון"]
+_WD = (r"(?:(?:יום\s+|(?<![\u0590-\u05FF\w]))(?P<he>ראשון|שני|שלישי|רביעי|חמישי|שישי)(?![\u0590-\u05FF])|(?<![\u0590-\u05FF])[בו]?(?P<shab>שבת)"
+       r"(?![\u0590-\u05FF])|\b(?P<en>Sun|Mon|Tue|Wed|Thu|Fri|Sat)(?:day|sday|nesday|rsday|urday|s|r|rs)?\b\.?)")
+_DT = r"(?P<d>\d{1,2})(?P<sep>[./])(?P<m>\d{1,2})(?:(?P=sep)(?P<y>\d{4}|\d{2}))?(?![\d]|[./]\d)"
+WD_DATE = re.compile(_WD + r"[\s,·\-–(]{1,4}" + _DT + "|" + _DT.replace("?P<", "?P<r") .replace("(?P=sep)", "(?P=rsep)")
+                     + r"[\s,·\-–)]{1,4}" + _WD.replace("?P<", "?P<r"), re.I)
+
+
+def doc_year(lines):
+    """The year the document is about: the most common year in full dates / "אוגוסט 2027" outside source and
+    "checked on" lines. None when there is no year or two years tie."""
+    from collections import Counter
+    c = Counter()
+    for _, t in lines:
+        if not t or ACCESS.search(t) or SRC_PREFIX.match(t) or SRC_HEAD.search(t):
+            continue
+        for m in re.finditer(r"\b\d{1,2}[./]\d{1,2}[./]((?:19|20)\d\d)\b", t):
+            c[int(m.group(1))] += 1
+        for m in re.finditer(r"(?:" + "|".join(HE_MONTHS) + r"|January|February|March|April|May|June|July|August|"
+                             r"September|October|November|December)\s*,?\s*((?:19|20)\d\d)", t, re.I):
+            c[int(m.group(1))] += 1
+    top = c.most_common(2)
+    if not top or (len(top) == 2 and top[0][1] == top[1][1]):
+        return None
+    return top[0][0]
+
+
+def check_weekdays(d, stats):
+    """A weekday name next to a date must match the calendar ("יום שישי 12.8.2027" is a Thursday: FAIL). A date
+    without a year takes the document's year (doc_year); none found: not checked."""
+    year0 = doc_year(d.lines)
+    bad, checked = [], 0
+    for _, t in d.lines:
+        if not t:
+            continue
+        for m in WD_DATE.finditer(t):
+            g = {k[1:] if k.startswith("r") and m.group(k) is not None and k[1:] in ("he", "shab", "en", "d", "m", "y",
+                                                                                      "sep") else k: v
+                 for k, v in m.groupdict().items() if v is not None}
+            wd = HE_WD[g["he"]] if g.get("he") else 5 if g.get("shab") else EN_WD[g["en"][:3].lower()]
+            day, mon = int(g["d"]), int(g["m"])
+            if g.get("sep") == "/" and g.get("en") and day <= 12 and mon <= 12:
+                continue                  # "Friday 5/8" in English text: day/month or month/day, not checked
+            y = g.get("y")
+            year = (2000 + int(y) if len(y) == 2 else int(y)) if y else year0
+            if not year:
+                continue
+            try:
+                real = dt.date(year, mon, day).weekday()
+            except ValueError:
+                continue
+            checked += 1
+            if real != wd:
+                name = HE_WD_NAMES[real] if g.get("he") or g.get("shab") else dt.date(year, mon, day).strftime("%A")
+                bad.append(f"'{m.group(0).strip()}' ({day}.{mon}.{year}" + ("" if y else ", השנה מהמסמך") +
+                           f" הוא {'יום ' if name not in ('שבת',) and (g.get('he') or g.get('shab')) else ''}{name})")
+    for b in bad:
+        log("FAIL", f"יום בשבוע לא תואם את התאריך: {b}")
+    if checked and not bad:
+        log("PASS", f"{checked} ימים בשבוע ליד תאריך תואמים את לוח השנה")
+    stats["weekdays"] = checked
 
 
 # ---------------------------------------------------------------- leftovers
@@ -1019,12 +1141,13 @@ def _cur(shown):
     return None
 
 
-def check_cross(files):
+def check_cross(files, final=False):
     """The same label with different values in different files of one delivery (plan, deck, model): FAIL.
     Rounding to the digits shown is allowed ("8.6" vs 8.62), "כ-" allows 2%. Within one file a label with several
     values (tiers, months) is ambiguous: it fails only when no value matches the other file at all."""
     import qa_deck as Q
     per_file = {}
+    labels_of = {}
     for f in files:
         ext = f.lower().rsplit(".", 1)[-1]
         reader = {"md": labelled_md_docx, "txt": labelled_md_docx, "markdown": labelled_md_docx,
@@ -1033,6 +1156,7 @@ def check_cross(files):
             log("WARN", f"--cross: סוג קובץ לא נתמך ({f})")
             continue
         for label, shown, v in reader(f):
+            labels_of.setdefault(f, []).append(label)
             k = Q.key_of(label)
             if len(k) >= 3:
                 per_file.setdefault(k, {}).setdefault(f, []).append((label, shown, v))
@@ -1054,9 +1178,18 @@ def check_cross(files):
                     log("FAIL", f"אותו מדד בערכים שונים בין הקבצים ('{A[0][0][:40]}'): "
                                 f"{os.path.basename(fs[i])}: {A[0][1][:20]} · {os.path.basename(fs[j])}: {B[0][1][:20]}. "
                                 "מקור מספרים אחד (numbers.json מהגיליון) לכל הקבצים")
-    if not bad:
-        log("PASS", f"{compared} מדדים מופיעים ביותר מקובץ אחד, ובאותו ערך" if compared
-            else "אין מדד עם אותה תווית ביותר מקובץ אחד (אין מה להשוות; לוודא שהתוויות זהות בכל הקבצים)")
+    if not compared:
+        # nothing compared is not a pass: the files may disagree under different labels
+        log("FAIL" if final else "WARN",
+            "לא הושווה כלום: אין אף תווית שמופיעה ביותר מקובץ אחד. ליישר את התוויות (אותו שם בדיוק לאותו מספר "
+            "בכל הקבצים) ולהריץ שוב. התוויות בכל קובץ:")
+        for f in files:
+            labs = list(dict.fromkeys(labels_of.get(f, [])))
+            log("WARN", f"  {os.path.basename(f)}: " +
+                (", ".join(f"'{x[:30]}'" for x in labs[:15]) + (f" ועוד {len(labs) - 15}" if len(labs) > 15 else "")
+                 if labs else "(אין אף תווית עם מספר)"))
+    elif not bad:
+        log("PASS", f"{compared} מדדים מופיעים ביותר מקובץ אחד, ובאותו ערך")
 
 
 # ---------------------------------------------------------------- main
@@ -1072,7 +1205,7 @@ def main():
     today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
     if a.cross:
         files = [a.file] + a.more
-        check_cross(files)
+        check_cross(files, a.final)
         print(f"=== qa_facts --cross: {', '.join(os.path.basename(f) for f in files)} ===")
         for lvl in ("FAIL", "WARN", "PASS"):
             for l, m in dict.fromkeys(results):
@@ -1104,6 +1237,7 @@ def main():
     if not nf_arith:
         log("PASS", f"{stats['checked']} חישובים נבדקו מחדש ומתיישבים" if stats["checked"]
             else "לא נמצאו חישובים לבדיקה (סכומים, ×, אחוזים, מע\"מ, טבלאות עם סה\"כ)")
+    check_weekdays(d, stats)
     check_sources(d, a.final, a.max_age_months, today, stats)
     check_leftovers(d, a.final)
     print(f"=== qa_facts: {a.file}  ({'final' if a.final else 'draft'}, {stats['checked']} calculations, "
