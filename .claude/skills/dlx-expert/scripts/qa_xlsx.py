@@ -735,7 +735,10 @@ def main():
     hidden = [f"{ws.title}!row {r}" for ws in wf.worksheets if ws.sheet_state == "visible"
               for r, d in ws.row_dimensions.items() if d.hidden] + \
              [f"{ws.title}!col {k}" for ws in wf.worksheets if ws.sheet_state == "visible"
-              for k, d in ws.column_dimensions.items() if d.hidden]
+              for k, d in ws.column_dimensions.items() if d.hidden
+              # a hidden helper FORMULA column of a record sheet (rank, key, month-by-month helper) is by design
+              and not (ws.title in record_sheets and isinstance(ws[f"{k}4"].value, str)
+                       and ws[f"{k}4"].value.startswith("="))]
     if hidden:
         W(f"hidden rows/columns on visible sheets (results the client cannot see): {', '.join(hidden[:8])}")
     broken = [n for n, d in names.items() if "#REF" in (d.attr_text or "")]
@@ -898,7 +901,7 @@ def main():
         weak_dv = []
         for ws in wf.worksheets:
             for dv in ws.data_validations.dataValidation:
-                if dv.type not in ("whole", "decimal", "list", "date", "time", "textLength") or (dv.formula1 in (None, "")):
+                if dv.type not in ("whole", "decimal", "list", "date", "time", "textLength", "custom") or (dv.formula1 in (None, "")):
                     weak_dv.append(f"{ws.title}!{str(dv.sqref).split()[0]} (type={dv.type})")
         if weak_dv:
             F(f"{len(weak_dv)} data validation(s) that allow anything: " + ", ".join(weak_dv[:6]))
@@ -1001,6 +1004,19 @@ def main():
     if phone_bad:
         F(f"{len(phone_bad)} phone number(s) stored as numbers (the leading 0 is lost, wa.me links break): "
           + ", ".join(phone_bad[:6]) + ". Store phones as text")
+    # every phone column is Text-formatted (@) on every sheet: a phone typed later into a General cell loses its 0
+    phone_fmt = []
+    for ws in wf.worksheets:
+        for row in ws.iter_rows(min_row=1, max_row=6):
+            for h in row:
+                if isinstance(h.value, str) and re.search(r"טלפון|נייד|phone|mobile", h.value, re.I) and \
+                        not h.value.startswith("=") and ws.max_row > h.row:
+                    below = [ws.cell(row=r_, column=h.column) for r_ in range(h.row + 1, min(ws.max_row, h.row + 40) + 1)]
+                    if below and any(c_.number_format != "@" for c_ in below):
+                        phone_fmt.append(f"{ws.title}!{get_column_letter(h.column)} ('{h.value[:20]}')")
+    if phone_fmt:
+        F(f"{len(phone_fmt)} phone column(s) not formatted as Text (@): " + ", ".join(phone_fmt[:6]) +
+          ". A phone typed into it later loses the leading 0")
     dd_bad, n_dd = [], 0
     for ws in wf.worksheets:
         for dv in ws.data_validations.dataValidation:
@@ -1029,7 +1045,15 @@ def main():
                         vals_ = []
             if not any(v is not None and str(v).strip() for v in vals_):
                 dd_bad.append(f"{ws.title}!{str(dv.sqref).split()[0]} -> {dv.formula1}")
-    if dd_bad:
+    # a starter file (QA_Starter, or record sheets with no rows yet): the families list is empty until the owner types
+    # the first family - a WARN, so nobody adds a fake placeholder row just to pass
+    starter = "QA_Starter" in names or (record_sheets and all(
+        not any(c_.value not in (None, "") and not (isinstance(c_.value, str) and c_.value.startswith("="))
+                for r_ in wf[sh_].iter_rows(min_row=4) for c_ in r_) for sh_ in record_sheets))
+    if dd_bad and starter:
+        W(f"starter file: {len(dd_bad)} dropdown(s) whose list is still empty (fills as the owner types records): "
+          + " | ".join(dd_bad[:5]))
+    elif dd_bad:
         F(f"{len(dd_bad)} dropdown(s) whose list is missing or empty: " + " | ".join(dd_bad[:5]))
     elif n_dd:
         P(f"{n_dd} dropdown(s) point at lists that exist and have values")
@@ -1037,6 +1061,17 @@ def main():
              if isinstance(c.value, str) and "HYPERLINK(" in c.value.upper()]
     if links and lo and wv:
         check_links(src, out, lo, links, wv)
+
+    # ---- record sheets on a phone: the link to act on and the amount must be in the first ~6 columns ----
+    far = []
+    for sh_ in sorted(record_sheets):
+        ws_ = wf[sh_]
+        for c_ in ws_[4] if ws_.max_row >= 4 else []:
+            if isinstance(c_.value, str) and "HYPERLINK(" in c_.value.upper() and c_.column > 6:
+                far.append(f"{sh_}!{get_column_letter(c_.column)} (link)")
+    if far:
+        W("on a phone only ~6 columns show: the action column(s) " + ", ".join(far[:4]) + " are off the first screen. "
+          "Put the balance and the reminder link in columns A-F (entry columns can come after)")
 
     # ---- phone: Google Sheets / Excel on a phone open the first sheet at ~6 columns x ~15 rows ----
     dash = next((w for w in wf.worksheets if w.sheet_state == "visible"), None)

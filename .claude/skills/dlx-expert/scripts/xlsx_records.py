@@ -73,10 +73,14 @@ class Records:
 
     def tr(self, f, key=None, r=None):
         def one(m):
-            a, b, mod = m.group(1), m.group(2), m.group(3)
-            if b:                                       # {Table.Col}
-                if a not in self.tables or b not in self.tables[a]["cols"]:
+            a, b, b2, mod = m.group(1), m.group(2), m.group(3), m.group(4)
+            if b:                                       # {Table.Col} / {Table.ColA..ColB} (a block of columns)
+                if a not in self.tables or b not in self.tables[a]["cols"] or (b2 and b2 not in self.tables[a]["cols"]):
                     X.die(f"unknown column {{{a}.{b}}}")
+                if b2:
+                    tt = self.tables[a]
+                    L1, L2 = tt["cols"][b][0], tt["cols"][b2][0]
+                    return f"{X.qs(tt['sheet'])}!${L1}${FIRST}:${L2}${FIRST + tt['rows'] - 1}"
                 return self.rng(a, b)
             if key is None:
                 if a == "Sel":
@@ -90,7 +94,7 @@ class Records:
             if mod == ":upto":
                 return f"${L}${FIRST}:{L}{r}"
             return f"{L}{r}"
-        out = re.sub(r"\{([A-Za-z_]\w*)(?:\.([A-Za-z_]\w*))?(:upto)?\}", one, f)
+        out = re.sub(r"\{([A-Za-z_]\w*)(?:\.([A-Za-z_]\w*)(?:\.\.([A-Za-z_]\w*))?)?(:upto)?\}", one, f)
         if "{" in out:
             X.die(f"untranslated token in {f}")
         return out
@@ -197,6 +201,8 @@ class Records:
                 ws.cell(row=r, column=4, value=it["note"]).font = X.NOTE_FONT
             self.name(it["name"], f"{X.qs(ws.title)}!$C${r}")
             r += 1
+        if any(it.get("formula") for it in self.spec.get("settings", [])):
+            ws.protection.sheet = True       # a computed setting is locked; the inputs stay unlocked (yellow)
         self.ws_settings = ws
 
     def plan_tables(self):
@@ -399,7 +405,7 @@ class Records:
             kr = self.tr("{" + hist["key"] + "}")
             r0 = r
             for i in range(hist.get("rows", 12)):
-                key = f'{hist["match"]}&"#"&(ROW()-ROW($A${r0})+1)'
+                key = f'{self.tr(hist["match"])[1:]}&"#"&(ROW()-ROW($A${r0})+1)'
                 self.row_expr = f"MATCH({key},{kr},0)"
                 for j, fd in enumerate(hist["fields"][:2]):
                     fmt = fd.get("format", "text")
