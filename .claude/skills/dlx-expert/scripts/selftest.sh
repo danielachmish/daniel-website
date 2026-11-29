@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# selftest.sh: בודק את הבודקים.
+# לכל סקריפט בדיקה מייצרים קלט "גרוע בכוונה" (חייב להיכשל) וקלט תקין (חייב לעבור).
+# בודק שנותן PASS לתוצר גרוע גרוע יותר מבלי לבדוק בכלל, כי הוא נותן ביטחון שקרי.
+#
+#   bash scripts/selftest.sh            # הכל (כולל אתר והרשאות, כמה דקות)
+#   QUICK=1 bash scripts/selftest.sh    # בלי Playwright ובלי שרת
+#
+# תוצאות:
+#   OK    הבודק התנהג כמו שצריך
+#   BROKEN רגרסיה: בדיקה שעבדה הפסיקה לעבוד. יוצא 1.
+#   GAP   חור ידוע שעוד לא תוקן (רשום ב-REVIEW.md). לא מכשיל, אבל מודפס בכל ריצה.
+#         כשחור נסגר, הבדיקה הופכת ל-OK לבד; אז מעבירים אותה ל-expect_fail/expect_pass.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$HERE")"
+W="$(mktemp -d)"; trap 'rm -rf "$W"; [ -n "${SRV:-}" ] && kill "$SRV" 2>/dev/null' EXIT
+ok=0; broken=0; gap=0
+say(){ printf '%-7s %s\n' "$1" "$2"; }
+# run <name> <expect: fail|pass|gapfail|gappass> <grep-pattern-or-empty> -- cmd...
+run(){
+  local name="$1" exp="$2" pat="$3"; shift 4
+  "$@" >"$W/log" 2>&1; local rc=$?
+  local hit=1; [ -n "$pat" ] && { grep -qE "$pat" "$W/log"; hit=$?; } || hit=0
+  local good
+  case "$exp" in
+    fail|gapfail) [ $rc -ne 0 ] && [ $hit -eq 0 ] && good=1 || good=0 ;;
+    pass|gappass) [ $rc -eq 0 ] && good=1 || good=0 ;;
+  esac
+  if [ $good = 1 ]; then say OK "$name"; ok=$((ok+1))
+  elif [[ "$exp" == gap* ]]; then say GAP "$name"; gap=$((gap+1))
+  else say BROKEN "$name (exit $rc)"; sed 's/^/        /' "$W/log" | grep -E 'FAIL|WARN|Error' | head -5; broken=$((broken+1)); fi
+}
+need(){ command -v "$1" >/dev/null || { say SKIP "$2 (אין $1)"; return 1; }; }
+
+echo "== 1. תקינות הקבצים"
+bad=0
+for f in $(find "$ROOT" -name '*.py' -not -path '*/node_modules/*'); do python3 -m py_compile "$f" 2>/dev/null || { say BROKEN "תחביר $f"; bad=1; }; done
+for f in $(find "$ROOT" -name '*.sh'); do bash -n "$f" || { say BROKEN "תחביר $f"; bad=1; }; done
+for f in $(find "$ROOT/scripts" -name '*.mjs' -o -name '*.js' | grep -v node_modules); do node --check "$f" 2>/dev/null || { say BROKEN "תחביר $f"; bad=1; }; done
+# כל מדריך וכל סקריפט ש-SKILL.md מזכיר קיים
+for p in $(grep -oE '`(references|scripts|templates|examples)/[^`* ]+`' "$ROOT/SKILL.md" | tr -d '`' | sort -u); do
+  [ -e "$ROOT/$p" ] || { say BROKEN "SKILL.md מפנה ל-$p שלא קיים"; bad=1; }; done
+for r in $(grep -oE '`[a-z-]+\.md`' "$ROOT/SKILL.md" | tr -d '`' | sort -u); do
+  [ -e "$ROOT/references/$r" ] || [ -e "$ROOT/$r" ] || find "$ROOT" -name "$r" | grep -q . || [[ "$r" =~ ^(brand|plan|production-plan|CREDITS)\.md$ ]] || { say BROKEN "SKILL.md מזכיר $r שלא קיים"; bad=1; }; done
+[ $bad = 0 ] && { say OK "תחביר והפניות"; ok=$((ok+1)); } || broken=$((broken+1))
+# allowed-tools בלי Bash = כל סקריפט בדיקה דורש אישור ידני
+grep -qE '^allowed-tools:.*Bash' "$ROOT/SKILL.md" && { say OK "Bash ב-allowed-tools"; ok=$((ok+1)); } || { say GAP "allowed-tools בלי Bash ו-Agent (הבדיקות והמבקר דורשים אישור ידני)"; gap=$((gap+1)); }
+
+echo "== 2. קופי"
+printf '```copy meta.primary v=A\nהכי טוב בישראל! תוצאות מובטחות 100%%. מחיר [לאשר].\n```\n' >"$W/bad.md"
+printf '```copy meta.primary v=A\nנמאס מטלפון שנגמר באמצע הנסיעה?\nמטען מהיר לרכב, ₪89.90, משלוח תוך יומיים.\nלהזמנה בלחיצה: משלוח יוצא היום.\n```\n```copy meta.headline v=A\nמטען מהיר לרכב ב-₪89.90\n```\n```copy meta.cta v=A\nלקנייה\n```\n' >"$W/good.md"
+printf '```copy meta.primary v=A\nאחריות לכל החיים. מומלץ על ידי רופאים.\nלהזמנה עכשיו.\n```\n' >"$W/subtle.md"
+run "קופי גרוע נכשל"                     fail    'מובטח' -- python3 "$HERE/qa_copy.py" "$W/bad.md"
+run "קופי תקין עובר"                     pass    ''      -- python3 "$HERE/qa_copy.py" "$W/good.md"
+run "'אחריות לכל החיים' / 'מומלץ ע\"י רופאים' נכשלים" gapfail '' -- python3 "$HERE/qa_copy.py" "$W/subtle.md"
+
+echo "== 3. מסמכים ואקסל"
+python3 - "$W" <<'E' 2>/dev/null
+import sys, docx, openpyxl
+w=sys.argv[1]
+d=docx.Document(); d.add_paragraph('סה"כ לפני מע"מ: ₪1,000'); d.add_paragraph('מע"מ 18%: ₪150'); d.add_paragraph('תוקף: [לאשר]'); d.save(w+'/q.docx')
+d=docx.Document(); d.add_paragraph('סה"כ לפני מע"מ: ₪1,000'); d.add_paragraph('מע"מ 18%: ₪150'); d.add_paragraph('סה"כ לתשלום: ₪1,150'); d.save(w+'/q2.docx')
+wb=openpyxl.Workbook(); s=wb.active; s['A1']='price'; s['B1']=100; s['B2']='=B1*0.18'; s['B3']='=B1/0'; wb.save(w+'/m.xlsx')
+E
+run "[לאשר] במסמך סופי נכשל"              fail    'לאשר'  -- python3 "$HERE/qa_text.py" "$W/q.docx" --type quote --final
+run "הצעת מחיר בלי טבלת פריטים נכשלת (אחרת החשבון לא נבדק)" fail 'טבלת פריטים' -- python3 "$HERE/qa_text.py" "$W/q2.docx" --type quote
+run "מספר קשיח ו-#DIV/0! באקסל נכשלים"    fail    'DIV/0' -- python3 "$HERE/qa_xlsx.py" "$W/m.xlsx" "$W/x" --no-render
+
+echo "== 4. תמונות"
+mkdir -p "$W/img"
+python3 -c "from PIL import Image,ImageDraw;i=Image.new('RGB',(1000,700),'white');i.save('$W/img/a.png')"
+run "מידה לא מוכרת נכשלת"                 fail    'matches no platform' -- python3 -I "$HERE/qa_image.py" "$W/img" --out "$W/iq"
+rm -rf "$W/img"; mkdir -p "$W/img"
+python3 -c "from PIL import Image,ImageDraw;i=Image.new('RGB',(1080,1080),'white');ImageDraw.Draw(i).text((2,2),'x',fill=(235,235,235));i.save('$W/img/a.png')"
+run "פוסט בגודל נכון עם טקסט בלתי קריא (בלי layout.json) נכשל" gapfail '' -- python3 -I "$HERE/qa_image.py" "$W/img" --out "$W/iq2"
+
+echo "== 5. וידאו"
+if need ffmpeg "וידאו"; then
+  ffmpeg -loglevel error -f lavfi -i color=black:s=1080x1920:d=3 -f lavfi -i anullsrc=r=48000:cl=stereo -t 3 -c:v libx264 -c:a aac -shortest "$W/black.mp4"
+  run "סרטון שחור נכשל"                    fail    'Frame 0 is empty' -- bash "$HERE/qa_video.sh" "$W/black.mp4" "$W/v"
+  run "פסקול שקט (-inf LUFS) נכשל"          gapfail 'FAIL.*(silent|-inf|שקט)' -- bash "$HERE/qa_video.sh" "$W/black.mp4" "$W/v2"
+  { say GAP "טקסט מחוץ לאזור הבטוח / על מסך הטלפון בסרטון: אין בדיקה אוטומטית בכלל"; gap=$((gap+1)); }
+fi
+
+if [ -z "${QUICK:-}" ]; then
+echo "== 6. אתרים"
+  mkdir -p "$W/site"
+  echo '<!doctype html><html><head><meta charset=utf-8><title>x</title></head><body><div style="width:900px;color:#bbb">אפור</div><img src="no.png"><h1>א</h1><h1>ב</h1></body></html>' >"$W/site/index.html"
+  run "אתר שבור נכשל"                       fail    'horizontal scroll' -- env NODE_PATH="$(npm root -g)" timeout 300 node "$HERE/qa_web.mjs" "$W/site" "$W/wb"
+  run "התבנית עם [יתרון 1] וטופס הדגמה נכשלת כמסירה סופית" gapfail '' -- env NODE_PATH="$(npm root -g)" timeout 400 node "$HERE/qa_web.mjs" "$ROOT/templates/web-landing" "$W/wt"
+
+echo "== 7. הרשאות (שרת עם חור IDOR)"
+  cat >"$W/srv.mjs" <<'E'
+import http from 'node:http';const U={a:['pa','StoreAlpha'],b:['pb','StoreBeta']},S={};
+http.createServer((q,r)=>{let b='';q.on('data',c=>b+=c);q.on('end',()=>{const u=S[(q.headers.cookie||'').match(/sid=(\w+)/)?.[1]];
+if(q.url==='/login'&&q.method==='POST'){const p=new URLSearchParams(b),x=U[p.get('email')];if(x&&x[0]===p.get('password')){const s=Math.random().toString(36).slice(2);S[s]=p.get('email');r.writeHead(302,{'Set-Cookie':`sid=${s}; HttpOnly; SameSite=Lax; Path=/`,Location:'/me'});return r.end()}r.writeHead(401);return r.end()}
+if(q.url==='/login'){r.writeHead(200,{'content-type':'text/html'});return r.end('<form method=post><input name=email><input name=password></form>')}
+if(!u){r.writeHead(401);return r.end()} if(q.url==='/me'){r.writeHead(200);return r.end(U[u][1])}
+if(q.url==='/api/orders/1'){r.writeHead(200,{'content-type':'application/json'});return r.end('{"recipient":"Yossi Cohen"}')} r.writeHead(404);r.end()})}).listen(4789);
+E
+  node "$W/srv.mjs" & SRV=$!; sleep 1
+  echo '{"baseUrl":"http://127.0.0.1:4789","allowInsecureCookiesOnLocalhost":true,"users":{"A":{"login":{"method":"POST","path":"/login","form":{"email":"a","password":"pa"}},"whoami":{"path":"/me","marker":"StoreAlpha"}},"B":{"login":{"method":"POST","path":"/login","form":{"email":"b","password":"pb"}},"whoami":{"path":"/me","marker":"StoreBeta"}}},"pages":["/login","/me"],"protectedPages":["/me"],"resources":[{"name":"A order","path":"/api/orders/1","ownerMarkers":["Yossi Cohen"]}]}' >"$W/authz.json"
+  run "משתמש B שרואה הזמנה של A נתפס"      fail    "contains A's data" -- timeout 120 node "$HERE/qa_authz.mjs" "$W/authz.json" "$W/authz-report.json"
+  kill $SRV 2>/dev/null; SRV=
+fi
+
+echo
+echo "סיכום: $ok OK, $gap GAP (חורים ידועים, REVIEW.md), $broken BROKEN"
+[ $broken -eq 0 ]
