@@ -150,8 +150,10 @@ def bg(slide, color):
 def header(slide, t, s, n, total, dark=False):
     ink = "FFFFFF" if dark else t.ink
     if s.get("kicker"):
-        text(slide, M, 0.45, W - 2 * M, 0.5, s["kicker"], MIN_PT, t.accent if not dark else t.accent2, bold=True)
-    text(slide, M, 0.95, W - 2 * M, 1.6, s["headline"], HEAD_PT, ink, bold=True, spacing=1.0)
+        text(slide, M, 0.45, W - 2 * M, 0.5, s["kicker"], MIN_PT, t.accent if not dark else t.accent2,
+             bold=True).name = "kicker"
+    # shape names are metadata for qa_deck.py: "headline" is the slide's message, "kicker" its topic label
+    text(slide, M, 0.95, W - 2 * M, 1.6, s["headline"], HEAD_PT, ink, bold=True, spacing=1.0).name = "headline"
     # footer: page number on the end side, brand on the start side
     # no small print on a presented slide: no page number, no footnotes (sources go to the speaker notes)
     rect(slide, W - M - 0.9, H - 0.42, 0.9, 0.06, t.accent)
@@ -164,7 +166,7 @@ SKELETON = False
 def k_title(sl, t, s, n, total):
     bg(sl, t.dark)
     rect(sl, W - M - 1.2, 1.55, 1.2, 0.12, t.accent2)
-    text(sl, M, 1.85, W - 2 * M, 1.4, s["title"], 72, "FFFFFF", bold=True, align="r")
+    text(sl, M, 1.85, W - 2 * M, 1.4, s["title"], 72, "FFFFFF", bold=True, align="r").name = "title"
     text(sl, M + 2.0, 3.35, W - 2 * M - 2.0, 1.6, s["subtitle"], 32, "D9E0F0", spacing=1.05)
     footer = ("שלד לעבודה · " if SKELETON else "") + s.get("footer", "")
     if footer.strip(" ·"):
@@ -447,7 +449,7 @@ def k_finance(sl, t, s, n, total):
 def k_closing(sl, t, s, n, total):
     bg(sl, t.dark)
     rect(sl, W - M - 1.2, 2.35, 1.2, 0.12, t.accent2)
-    text(sl, M, 2.6, W - 2 * M, 1.8, s["headline"], 48, "FFFFFF", bold=True, spacing=1.0)
+    text(sl, M, 2.6, W - 2 * M, 1.8, s["headline"], 48, "FFFFFF", bold=True, spacing=1.0).name = "headline"
     if s.get("next"):
         text(sl, M, 4.55, W - 2 * M, 0.7, s["next"], 28, "FFFFFF", bold=True)
     text(sl, M, 5.3 if s.get("next") else 4.6, W - 2 * M, 0.8, s["contact"], MIN_PT, "C9D2E6")
@@ -553,6 +555,42 @@ def write_collect(spec, out):
     return path, len(rows)
 
 
+def metrics(spec):
+    """[{slide, label, value}] for every number the deck shows next to a label: data cards, tier prices, table
+    cells (row label + column), the raise amount and the unit price. Missing / planned values are left out."""
+    out = []
+    for n, s in enumerate(spec["slides"], 1):
+        def add(label, value):
+            if str(value).strip() and "[לאשר" not in str(value) and any(ch.isdigit() for ch in str(value)):
+                out.append({"slide": n, "label": str(label), "value": str(value)})
+
+        def walk(o):
+            if isinstance(o, dict):
+                if "label" in o and "value" in o:
+                    if not missing(o):
+                        add(o["label"], o["value"])
+                    return
+                for k, v in o.items():
+                    if k not in ("notes", "rows", "columns"):
+                        walk(v)
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v)
+        walk(s)
+        for tr in s.get("tiers", []):
+            add(tr.get("name", ""), tr.get("price", ""))
+        cols = s.get("columns", [])
+        for row in s.get("rows", []) if isinstance(s.get("columns"), list) and s.get("columns") and \
+                isinstance(s["columns"][0], str) else []:
+            for j, cell in enumerate(row[1:], 1):
+                add(f"{row[0]} · {cols[j] if j < len(cols) else j}", cell)
+        if s.get("amount"):
+            add("סכום הגיוס", s["amount"])
+        if (s.get("unit") or {}).get("price_incl_vat"):
+            add("מחיר כולל מע\"מ", s["unit"]["price_incl_vat"])
+    return out
+
+
 def build(spec, out):
     global MIN_PT, SKELETON
     SKELETON = spec.get("status") == "skeleton"
@@ -571,6 +609,13 @@ def build(spec, out):
     meta = {k: spec[k] for k in ("sources", "supplied") if spec.get(k)}
     if meta:
         prs.core_properties.comments = json.dumps(meta, ensure_ascii=False)
+    # metadata for qa_deck.py, in each slide's name (core properties are capped at 255 characters): the slide kind,
+    # the presentation mode, and every number the slide shows with its label (cross-slide consistency check)
+    nums = metrics(spec)
+    for n, (sl, s) in enumerate(zip(prs.slides, spec["slides"]), 1):
+        sl._element.cSld.set("name", json.dumps({"dlx": 1, "kind": s["kind"], "mode": spec.get("mode", "present"),
+                                                 "metrics": [m for m in nums if m["slide"] == n]},
+                                                ensure_ascii=False))
     prs.core_properties.language = "he-IL"
     prs.save(out)
     if spec.get("status") == "skeleton":

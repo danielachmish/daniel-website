@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """qa_image.py - technical QA for static creatives (social posts, stories, carousels, banners, ad images).
 
-Usage: python3 -I qa_image.py <dir|img.png ...> [--out <qa_dir>]
+Usage: python3 -I qa_image.py <dir|img.png ...> [--out <qa_dir>] [--allow-unmeasured]
 Checks every PNG/JPG and exits 1 if anything FAILs:
   1. Dimensions match a known platform format (and the format the image was rendered for).
   2. Text contrast >= 4.5:1, measured on real pixels: the text colour against the background render with the text
@@ -11,13 +11,17 @@ Checks every PNG/JPG and exits 1 if anything FAILs:
   5. No overflowing/clipped text, no overlapping text blocks, fonts actually loaded, real product photos not
      upscaled past 1.5x (blurry).
   WARN only: text area over 25% of the canvas, too many words, file over 5 MB.
-Checks 2-5 need the <name>.layout.json sidecar written by templates/social-graphics/render.mjs (in <dir>/.qa/).
-Without it only dimensions are checked and the report says so: then measure text by hand.
+Checks 2-5 use the <name>.layout.json sidecar written by templates/social-graphics/render.mjs (in <dir>/.qa/).
+Without it (images made elsewhere) checks 2-4 are measured from the pixels: tesseract OCR (heb+eng, whatever is
+installed; CLI, pytesseract not needed) finds text lines, and a pixel scan finds thin strokes on plain backgrounds
+that OCR cannot read (faint/tiny text). Each line/mark gets: contrast of its text pixels vs the background around it
+(4.5:1), the platform safe zone, and a minimum text height (estimated from the box height, so approximate).
+If that cannot run (no tesseract / no heb or eng data) the image FAILs, unless --allow-unmeasured (then WARN).
 Always writes: <name>_phone.png (360 px wide), <name>_overlay.png (safe zone + text boxes), contact_sheet.png,
 blur_sheet.png (hierarchy squint test) and qa_report.md. LOOK at them; this script does not judge design.
-Needs: numpy, pillow.
+Needs: numpy, pillow; tesseract for images without a sidecar; scipy optional (faster).
 """
-import sys, os, json, re, glob
+import sys, os, json, re, glob, shutil, subprocess, tempfile
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -54,6 +58,175 @@ def overlap(a, b):
     x0, y0 = max(a[0], b[0]), max(a[1], b[1]); x1, y1 = min(a[0] + a[2], b[0] + b[2]), min(a[1] + a[3], b[1] + b[3])
     return max(0, x1 - x0) * max(0, y1 - y0)
 
+# ---- measurement from pixels: images without a layout.json sidecar (made outside templates/social-graphics) ----
+ALLOW_UNMEASURED = False  # --allow-unmeasured: "could not measure" is a WARN instead of a FAIL
+OCR_CONF = 60             # tesseract word confidence below this is treated as noise (photos, textures)
+EM_PER_BOX = 0.7          # OCR/ink box height ~ 0.7 of the font size (Hebrew/Latin caps): used to estimate px size
+
+def wcag(c1, c2):
+    l1, l2 = float(lum(c1)), float(lum(c2))
+    return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+def ocr_lines(im):
+    """tesseract TSV (CLI; pytesseract not needed) -> (lines [(x, y, w, h, text)], langs, None) or (None, [], reason)."""
+    if not shutil.which('tesseract'): return None, [], 'tesseract is not installed (apt install tesseract-ocr tesseract-ocr-heb)'
+    try:
+        r = subprocess.run(['tesseract', '--list-langs'], capture_output=True, text=True, timeout=30)
+        have = {l.strip() for l in (r.stdout + '\n' + r.stderr).splitlines()}
+    except Exception as e: return None, [], f'tesseract does not run: {e}'
+    langs = [l for l in ('heb', 'eng') if l in have]
+    if not langs: return None, [], 'tesseract has neither heb nor eng (apt install tesseract-ocr-heb tesseract-ocr-eng)'
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, 'in.png'); im.save(src)
+        try: r = subprocess.run(['tesseract', src, 'stdout', '-l', '+'.join(langs), '--psm', '11', 'tsv'], capture_output=True, text=True, timeout=300)
+        except Exception as e: return None, langs, f'tesseract failed: {e}'
+    if r.returncode != 0: return None, langs, f'tesseract failed: {r.stderr.strip()[:200]}'
+    words = []
+    for row in r.stdout.splitlines()[1:]:
+        f = row.split('\t')
+        if len(f) < 12 or f[0] != '5': continue
+        txt = f[11].strip()
+        try: conf = float(f[10]); x, y, w, h = (int(v) for v in f[6:10])
+        except ValueError: continue
+        letters = len(re.findall(r'[^\W\d_]', txt)); digits = len(re.findall(r'\d', txt))
+        if conf < OCR_CONF or (letters < 2 and digits < 2) or h < 3: continue
+        words.append([x, y, w, h, txt])
+    lines = []  # words on the same row and close together = one line
+    for x, y, w, h, txt in sorted(words, key=lambda t: (t[1], t[0])):
+        for L in lines:
+            vo = min(L[1] + L[3], y + h) - max(L[1], y); gap = max(x - (L[0] + L[2]), L[0] - (x + w))
+            if vo > 0.5 * min(L[3], h) and gap < 1.5 * max(L[3], h):
+                x0, y0 = min(L[0], x), min(L[1], y); x1, y1 = max(L[0] + L[2], x + w), max(L[1] + L[3], y + h)
+                L[:4] = [x0, y0, x1 - x0, y1 - y0]; L[4] += ' ' + txt; break
+        else: lines.append([x, y, w, h, txt])
+    return [tuple(L) for L in lines], langs, None
+
+def flat_background(a, bs=32):
+    """Per pixel: the dominant colour of the surrounding 3x3 blocks, and whether that area is mostly that colour."""
+    H, W, _ = a.shape; nby, nbx = -(-H // bs), -(-W // bs)
+    ai = a.astype(np.int32); q = (ai[..., 0] // 8) * 1024 + (ai[..., 1] // 8) * 32 + ai[..., 2] // 8
+    bgc = np.zeros((nby, nbx, 3)); flat = np.zeros((nby, nbx), bool)
+    for by in range(nby):
+        for bx in range(nbx):
+            y0, y1, x0, x1 = max(0, (by - 1) * bs), min(H, (by + 2) * bs), max(0, (bx - 1) * bs), min(W, (bx + 2) * bs)
+            qq = q[y0:y1, x0:x1].ravel(); vals, cnt = np.unique(qq, return_counts=True)
+            px = a[y0:y1, x0:x1].reshape(-1, 3); c = np.median(px[qq == vals[cnt.argmax()]], 0)
+            bgc[by, bx] = c; flat[by, bx] = (np.abs(px - c).max(1) <= 10).mean() >= 0.5
+    up = lambda m: np.repeat(np.repeat(m, bs, 0), bs, 1)[:H, :W]
+    return up(bgc), up(flat)
+
+def label(mask):
+    """8-connected components -> (labels, n). scipy if present, else a plain flood fill."""
+    try:
+        from scipy import ndimage
+        return ndimage.label(mask, structure=np.ones((3, 3)))
+    except ImportError: pass
+    lab = np.zeros(mask.shape, np.int32); n = 0; H, W = mask.shape
+    for sy, sx in zip(*np.nonzero(mask)):
+        if lab[sy, sx]: continue
+        n += 1; lab[sy, sx] = n; st = [(sy, sx)]
+        while st:
+            y, x = st.pop()
+            for yy in (y - 1, y, y + 1):
+                for xx in (x - 1, x, x + 1):
+                    if 0 <= yy < H and 0 <= xx < W and mask[yy, xx] and not lab[yy, xx]: lab[yy, xx] = n; st.append((yy, xx))
+    return lab, n
+
+def ink_marks(a):
+    """Thin strokes on a plain background (what faint/tiny text looks like) -> [(x, y, w, h, contrast)]."""
+    H, W, _ = a.shape
+    bgc, flat = flat_background(a)
+    d = np.abs(a - bgc).max(2); ink = (d > 12) & flat
+    if ink.sum() < 8: return []
+    grown = np.asarray(Image.fromarray(ink.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(7))) > 0  # join letters into words
+    lab, n = label(grown); out = []
+    for i, sl in enumerate(_objects(lab, n), 1):
+        if sl is None: continue
+        ys, xs = sl; sub = ink[ys, xs] & (lab[ys, xs] == i); npx = int(sub.sum())
+        y0, y1, x0, x1 = ys.start, ys.stop, xs.start, xs.stop
+        if npx < 8: continue
+        yy, xx = np.nonzero(sub)  # trim the dilation margin back to the real ink
+        y0, y1, x0, x1 = y0 + yy.min(), y0 + yy.max() + 1, x0 + xx.min(), x0 + xx.max() + 1
+        w, h = x1 - x0, y1 - y0
+        if h < 4 or h > 0.2 * H or w > 0.9 * W or npx / (w * h) >= 0.6: continue  # dots, rules, photos, solid shapes
+        m = ink[y0:y1, x0:x1] & (lab[y0:y1, x0:x1] == i)
+        px = a[y0:y1, x0:x1][m]; dd = d[y0:y1, x0:x1][m]
+        core = px[dd >= np.percentile(dd, 75)]; bg = np.median(bgc[y0:y1, x0:x1][m], 0)
+        out.append((int(x0), int(y0), int(w), int(h), wcag(np.median(core, 0), bg)))
+    return out
+
+def _objects(lab, n):
+    try:
+        from scipy import ndimage
+        return ndimage.find_objects(lab, n)
+    except ImportError: pass
+    objs = [None] * n
+    for i in range(1, n + 1):
+        ys, xs = np.nonzero(lab == i)
+        if len(ys): objs[i - 1] = (slice(ys.min(), ys.max() + 1), slice(xs.min(), xs.max() + 1))
+    return objs
+
+def line_contrast(a, x, y, w, h):
+    """Text pixels (the most different from the ring around the box) vs the ring's median colour."""
+    H, W, _ = a.shape; m = max(4, h // 4)
+    X0, Y0, X1, Y1 = max(0, x - m), max(0, y - m), min(W, x + w + m), min(H, y + h + m)
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + w), min(H, y + h)
+    if x1 <= x0 or y1 <= y0: return None
+    ring = np.ones((Y1 - Y0, X1 - X0), bool); ring[y0 - Y0:y1 - Y0, x0 - X0:x1 - X0] = False
+    bg = np.median(a[Y0:Y1, X0:X1][ring], 0) if ring.any() else np.median(a[y0:y1, x0:x1].reshape(-1, 3), 0)
+    px = a[y0:y1, x0:x1].reshape(-1, 3); dd = np.abs(px - bg).max(1)
+    core = px[dd >= max(1.0, np.percentile(dd, 92))]
+    return wcag(np.median(core, 0), bg)
+
+def measure_pixels(im, safe, min_t, head_min, add):
+    """Checks 2-4 without a sidecar. Returns overlay boxes [((x, y, w, h), ok)]."""
+    a = np.asarray(im).astype(float); H, W, _ = a.shape; sx0, sy0, sx1, sy1 = safe; boxes = []
+    nfail = [0]; add0 = add
+    def add(level, msg): nfail[0] += level == 'FAIL'; add0(level, msg)
+    outside = lambda x, y, w, h: x < sx0 - 2 or y < sy0 - 2 or x + w > sx1 + 2 or y + h > sy1 + 2
+    lines, langs, why = ocr_lines(im)
+    if lines is None:
+        add('WARN' if ALLOW_UNMEASURED else 'FAIL', f'text NOT measured (no layout.json sidecar and OCR unavailable: {why}). '
+            'Install tesseract, or render with templates/social-graphics, or rerun with --allow-unmeasured and check contrast/safe zone/text size by hand')
+        lines = []
+    sizes = []
+    for x, y, w, h, txt in lines:
+        label_ = txt[:28]; ok = True; est = h / EM_PER_BOX; sizes.append(est)
+        if est < 0.9 * min_t: add('FAIL', f'text ~{est:.0f}px (OCR box {h}px high) < {min_t:.0f}px min: "{label_}"'); ok = False
+        if outside(x, y, w, h): add('FAIL', f'text outside safe zone at ({x},{y},{w}x{h}): "{label_}"'); ok = False
+        cr = line_contrast(a, x, y, w, h)
+        if cr is not None and cr < 4.5: add('FAIL', f'contrast {cr:.2f}:1 < 4.5: "{label_}"'); ok = False
+        elif cr is not None: add('INFO', f'contrast {cr:.1f}:1 "{label_}"')
+        boxes.append(((x, y, w, h), ok))
+    # strokes OCR did not read (faint/tiny text): anything not already inside an OCR line
+    def covered(x, y, w, h):
+        for (bx, by, bw, bh), _ in boxes:
+            m = 0.3 * bh
+            if overlap((x, y, w, h), (bx - m, by - m, bw + 2 * m, bh + 2 * m)) > 0.3 * w * h: return True
+        return False
+    marks = [mk for mk in ink_marks(a) if not covered(*mk[:4])]
+    unread_ok = []
+    for x, y, w, h, cr in marks:
+        where = f'({x},{y},{w}x{h})'; ok = True
+        if cr < 4.5: add('FAIL', f'text-like marks OCR could not read at {where}: contrast {cr:.2f}:1 < 4.5 (faint text? see _overlay.png)'); ok = False
+        if outside(x, y, w, h): add('FAIL', f'text-like marks outside safe zone at {where}'); ok = False
+        if ok: unread_ok.append(where)
+        if h / EM_PER_BOX < 0.9 * min_t: add('WARN', f'text-like marks at {where} only {h}px high (< {min_t:.0f}px min if this is text)')
+        boxes.append(((x, y, w, h), ok))
+    if unread_ok: add('WARN', f'{len(unread_ok)} text-like mark(s) OCR could not read, contrast/safe zone OK: {", ".join(unread_ok[:3])}{" ..." if len(unread_ok) > 3 else ""} - check them by hand')
+    if sizes and max(sizes) < head_min: add('WARN', f'largest text ~{max(sizes):.0f}px < {head_min}px headline min (estimated from OCR box: check it reads at phone size)')
+    if not lines and not marks:
+        if a.reshape(-1, 3).std(0).max() < 2: add('WARN', 'image is one flat colour: no text, nothing to measure')
+        elif why is None: add('WARN', 'no text found by OCR or by the pixel scan: if the image has text (stylised, on a photo), check contrast/safe zone/size by hand')
+    if lines:
+        mask = np.zeros((H, W), bool)
+        for x, y, w, h, _ in lines: mask[max(0, y):y + h, max(0, x):x + w] = True
+        ratio = mask.mean()
+        add('WARN' if ratio > 0.25 else 'PASS', f'text covers {ratio * 100:.0f}% of the canvas (Meta: less text tends to deliver better)')
+    if (lines or marks) and why is None and not nfail[0]:
+        add('PASS', f'no layout.json sidecar: text measured from pixels (OCR {"+".join(langs)}: {len(lines)} line(s), pixel scan: {len(marks)} unread mark(s)); text size is estimated')
+    return boxes
+
 def check(path, qa_dir):
     name = os.path.splitext(os.path.basename(path))[0]
     im = Image.open(path).convert('RGB'); W, H = im.size; res = []
@@ -72,7 +245,6 @@ def check(path, qa_dir):
         if fmt:
             l, t, r, b = FORMATS[fmt][2]; safe = [round(l * W), round(t * H), round(W * (1 - r)), round(H * (1 - b))]
         else: safe = [0, 0, W, H]
-        add('WARN', 'no layout.json sidecar: contrast/safe-zone/text-size NOT measured. Render with templates/social-graphics or check by hand')
     if os.path.getsize(path) > 5 * 1024 * 1024: add('WARN', f'file {os.path.getsize(path) / 1e6:.1f} MB (Google image assets max 5 MB)')
 
     boxes = []  # for overlay: (rect, ok)
@@ -158,6 +330,10 @@ def check(path, qa_dir):
         if words > 18: add('WARN', f'{words} words on the image (aim for <= 7-10 in the main message; move detail to the caption)')
         if all(l != 'FAIL' for l, _ in res): add('PASS', 'text size, safe zone and contrast measured')
 
+    if not meta:  # no sidecar: measure text from the pixels (OCR + stroke scan)
+        min_t, head_min = (FORMATS[fmt][3], FORMATS[fmt][4]) if fmt else (round(32 * min(W, H) / 1080), round(60 * min(W, H) / 1080))
+        boxes = measure_pixels(im, safe, min_t, head_min, add)
+
     # previews
     ph = im.resize((360, round(H * 360 / W)), Image.LANCZOS); ph.save(os.path.join(qa_dir, name + '_phone.png'))
     ov = im.copy().convert('RGBA'); lay = Image.new('RGBA', ov.size, (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
@@ -185,6 +361,8 @@ def main():
     if not a or a[0] in ('-h', '--help'): print(__doc__); sys.exit(0)
     out = a[a.index('--out') + 1] if '--out' in a else None
     if '--out' in a: i = a.index('--out'); a = a[:i] + a[i + 2:]
+    global ALLOW_UNMEASURED
+    if '--allow-unmeasured' in a: ALLOW_UNMEASURED = True; a.remove('--allow-unmeasured')
     files = []
     for x in a:
         if os.path.isdir(x): files += sorted(glob.glob(os.path.join(x, '*.png')) + glob.glob(os.path.join(x, '*.jpg')))

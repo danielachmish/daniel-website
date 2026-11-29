@@ -3,6 +3,7 @@ import {
   AbsoluteFill, Img, Audio, Sequence, staticFile, useCurrentFrame, useVideoConfig,
   interpolate, spring, Easing, continueRender, delayRender,
 } from 'remotion';
+import {qa, QaProbe} from './qa';
 
 // Heebo (variable, OFL) served locally: the render browser cannot fetch Google Fonts through the proxy.
 const fontFamily = 'HeeboLocal';
@@ -41,12 +42,12 @@ const Vignette: React.FC = () => (
 );
 
 // Headline in the safe top band. Words slam in on the beat; it leaves with a hard cut (no dissolve overlap).
-const Headline: React.FC<{words: {t: string; accent?: boolean}[]; at: number; until?: number; size?: number; y?: number}> = ({words, at, until, size = 140, y = 300}) => {
+export const Headline: React.FC<{words: {t: string; accent?: boolean}[]; at: number; until?: number; size?: number; y?: number}> = ({words, at, until, size = 140, y = 300}) => {
   const f = useCurrentFrame();
   const {fps} = useVideoConfig();
   if (f < at || (until !== undefined && f >= until)) return null;
   return (
-    <div style={{position: 'absolute', top: y, left: 70, right: 70, direction: 'rtl', textAlign: 'center', fontFamily, fontWeight: 900,
+    <div {...qa('text', words.map((w) => w.t).join(' '))} style={{position: 'absolute', top: y, left: 70, right: 70, direction: 'rtl', textAlign: 'center', fontFamily, fontWeight: 900,
       fontSize: size, lineHeight: 1.02, letterSpacing: -2, color: C.white}}>
       {words.map((w, i) => {
         const s = spring({frame: f - at - i * 2, fps, config: {damping: 14, stiffness: 260, mass: 0.6}});
@@ -110,10 +111,11 @@ const S1: React.FC = () => {
   );
 };
 
-const Phone: React.FC<{children: React.ReactNode; w: number}> = ({children, w}) => (
+export const Phone: React.FC<{children: React.ReactNode; w: number}> = ({children, w}) => (
   <div style={{width: w, height: w * 2.08, borderRadius: w * 0.15, background: '#0b0b0c', padding: w * 0.032,
     boxShadow: '0 60px 120px rgba(0,0,0,0.6), 0 0 0 3px #2b2f2c, inset 0 0 0 2px #444'}}>
-    <div style={{position: 'relative', width: '100%', height: '100%', borderRadius: w * 0.12, overflow: 'hidden', background: '#fff'}}>
+    {/* the screen: QA treats text inside it as screen content, and any other text over it as a defect */}
+    <div {...qa('screen', 'phone-screen')} style={{position: 'relative', width: '100%', height: '100%', borderRadius: w * 0.12, overflow: 'hidden', background: '#fff'}}>
       {children}
       <div style={{position: 'absolute', top: 0, left: 0, right: 0, height: 92, background: '#fff', fontFamily, fontWeight: 700, fontSize: 30,
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 54px', color: '#111'}}>
@@ -134,6 +136,7 @@ const S2: React.FC = () => {
   const drift = interpolate(f, [0, b(3.5)], [1, 1.04], clamp);
   const scroll = interpolate(f, [b(0.8), b(3)], [0, 330], {...clamp, easing: EASE_IN_OUT}); // BASELINE rows only
   const push = interpolate(f, [b(3.5), b(4.3)], [0, 1], {...clamp, easing: EASE_IN_OUT});
+  const band = interpolate(f, [b(3), b(3.3)], [0, 1], clamp);
   const scale = drift * (1 + 0.28 * push);
   const ty = -620 * push;
   const sheet = spring({frame: f - b(3.3), fps, config: {damping: 20, stiffness: 150}});
@@ -170,7 +173,7 @@ const S2: React.FC = () => {
               alignItems: 'center', justifyContent: 'center', fontSize: 50, fontWeight: 900, transform: f >= tapAt && f < tapAt + 5 ? 'scale(0.95)' : 'none'}}>
               שליחת הזמנה
               {f >= tapAt && f < tapAt + 14 && (
-                <div style={{position: 'absolute', left: 24, top: 18, width: 80, height: 80, borderRadius: 999, border: '6px solid rgba(255,255,255,0.95)',
+                <div {...qa('overlay', 'tap-ring')} style={{position: 'absolute', left: 24, top: 18, width: 80, height: 80, borderRadius: 999, border: '6px solid rgba(255,255,255,0.95)',
                   transform: `scale(${interpolate(f, [tapAt, tapAt + 14], [0.4, 1.4])})`, opacity: interpolate(f, [tapAt, tapAt + 14], [1, 0])}} />
               )}
             </div>
@@ -186,8 +189,12 @@ const S2: React.FC = () => {
           </div>
         </Phone>
       </div>
-      <AbsoluteFill style={{pointerEvents: 'none', opacity: push * (1 - exit),
-        background: `linear-gradient(180deg, ${C.bg} 0px, ${C.bg} 560px, rgba(13,17,14,0) 640px)`}} />
+      {/* title band over the top of the phone: it is fully in BEFORE the push moves the phone under the two-line headline
+          (layout QA caught the headline on the status bar when the band faded in with the push). Its solid part is a QA "mask". */}
+      <AbsoluteFill style={{pointerEvents: 'none', opacity: band * (1 - exit)}}>
+        <div {...qa('mask', 'title-band')} style={{position: 'absolute', left: 0, right: 0, top: 0, height: 590, background: C.bg}} />
+        <div style={{position: 'absolute', left: 0, right: 0, top: 590, height: 70, background: `linear-gradient(180deg, ${C.bg}, rgba(13,17,14,0))`}} />
+      </AbsoluteFill>
       <Headline words={[{t: 'מזמינים'}, {t: 'מאלדין.', accent: true}]} at={6} until={b(4.4)} size={130} />
       <Headline words={[{t: '20'}, {t: 'יחידות.', accent: true}]} at={b(6.5)} until={b(8)} size={130} />
       <Headline words={[{t: 'נשלח.'}]} at={b(8)} until={b(9.7)} size={150} />
@@ -281,7 +288,7 @@ const S3b: React.FC = () => {
           <div key={i} style={{position: 'absolute', left: (pt as number[])[0] - 34, top: (pt as number[])[1] - 34, width: 68, height: 68, borderRadius: 999,
             background: i === 1 && f >= b(4.6) ? C.lime : '#2a312b', border: `6px solid ${C.lime}`, transform: i === 1 ? `scale(${1 + 0.4 * arrived * (1 - Math.min(1, (f - b(4.6)) / 20))})` : 'none'}}>
             <div style={{position: 'absolute', direction: 'rtl', fontFamily, fontWeight: 900, fontSize: 48, color: C.white, whiteSpace: 'nowrap',
-              ...(i === 0 ? {top: 76, left: -150, width: 368, textAlign: 'center'} : {top: 80, right: 70, textAlign: 'right'})}}>{label as string}</div>
+              ...(i === 0 ? {top: 76, left: -120, width: 368, textAlign: 'center'} : {top: 80, right: 70, textAlign: 'right'})}}>{label as string}</div>
           </div>
         ))}
         {/* the carton on the route */}
@@ -400,5 +407,6 @@ export const Ad: React.FC = () => (
     {Array.from({length: 11}, (_, i) => <Sfx key={'p' + i} at={b(T.s4) + Math.round(i * BEAT * 0.25) + 6} src="ui_click.mp3" v={0.3} />)}
     <Sfx at={b(T.s5) - 3} src="whoosh_fast.mp3" v={0.5} />
     <Sfx at={b(T.s5) + 8} src="select_click.mp3" v={0.5} />
+    <QaProbe />
   </AbsoluteFill>
 );
