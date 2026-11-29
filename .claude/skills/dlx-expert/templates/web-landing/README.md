@@ -40,7 +40,7 @@
    `data-rule` (`name`, `phoneIL`, `email`, `bizId`), והודעות `data-msg-required` / `data-msg-invalid` בעברית. שדה חדש בטופס =
    לעדכן גם את `MAX` ואת הבדיקות ב-`functions/api/lead.js`.
 7. **SEO:** `title`, `description`, `canonical`, `og:*`, JSON-LD (רק עובדות), `sitemap.xml`, `robots.txt`.
-8. **בדיקה (שער 2):** `NODE_PATH=$(npm root -g) node <skill>/scripts/qa_web.mjs ./site ./qa` עד **0 FAIL**.
+8. **בדיקה (שער 2):** `NODE_PATH=$(npm root -g) node <skill>/scripts/qa_web.mjs ./site ./qa --final` עד **0 FAIL**.
 9. **מבקר נפרד (שער 3):** מעבירים לסוכן-משנה **רק** את `./qa/review/` (מסכים בטלפון ובמחשב, מצבי טופס, פוקוס, `qa_summary.png`),
    את התדריך ואת "רף הסוכנות", בלי הסברים. הנחיה למבקר: "אתה מנהל קריאייטיב תובעני שלא בנה את הדף. פתח כל תמונה. תן 0/1/2 לכל
    סעיף לפי הרף, עם הוכחה מתמונה. סכום, 8 תיקונים לפי השפעה, ובאגים חזותיים." מתקנים ומבקרים שוב עד 20/24 בלי אפס בסעיף קריטי.

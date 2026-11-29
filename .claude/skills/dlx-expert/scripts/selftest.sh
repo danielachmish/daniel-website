@@ -44,7 +44,9 @@ for r in $(grep -oE '`[a-z-]+\.md`' "$ROOT/SKILL.md" | tr -d '`' | sort -u); do
   [ -e "$ROOT/references/$r" ] || [ -e "$ROOT/$r" ] || find "$ROOT" -name "$r" | grep -q . || [[ "$r" =~ ^(brand|plan|production-plan|CREDITS)\.md$ ]] || { say BROKEN "SKILL.md מזכיר $r שלא קיים"; bad=1; }; done
 [ $bad = 0 ] && { say OK "תחביר והפניות"; ok=$((ok+1)); } || broken=$((broken+1))
 # allowed-tools בלי Bash = כל סקריפט בדיקה דורש אישור ידני
-grep -qE '^allowed-tools:.*Bash' "$ROOT/SKILL.md" && { say OK "Bash ב-allowed-tools"; ok=$((ok+1)); } || { say GAP "allowed-tools בלי Bash ו-Agent (הבדיקות והמבקר דורשים אישור ידני)"; gap=$((gap+1)); }
+grep -qE '^allowed-tools:.*Bash.*Agent' "$ROOT/SKILL.md" && { say OK "Bash ו-Agent ב-allowed-tools"; ok=$((ok+1)); } || { say BROKEN "allowed-tools בלי Bash ו-Agent (הבדיקות והמבקר ידרשו אישור ידני)"; broken=$((broken+1)); }
+# כל בודק בטבלת התחומים של SKILL.md קיים, וכל qa_* בתיקייה מופיע בטבלה
+for q in $(ls "$HERE" | grep -E '^qa_.*\.(py|sh|mjs)$'); do grep -q "$q" "$ROOT/SKILL.md" || { say BROKEN "$q לא מופיע ב-SKILL.md (אף אחד לא יריץ אותו)"; broken=$((broken+1)); }; done
 
 echo "== 2. קופי"
 printf '```copy meta.primary v=A\nהכי טוב בישראל! תוצאות מובטחות 100%%. מחיר [לאשר].\n```\n' >"$W/bad.md"
@@ -52,7 +54,7 @@ printf '```copy meta.primary v=A\nנמאס מטלפון שנגמר באמצע ה
 printf '```copy meta.primary v=A\nאחריות לכל החיים. מומלץ על ידי רופאים.\nלהזמנה עכשיו.\n```\n' >"$W/subtle.md"
 run "קופי גרוע נכשל"                     fail    'מובטח' -- python3 "$HERE/qa_copy.py" "$W/bad.md"
 run "קופי תקין עובר"                     pass    ''      -- python3 "$HERE/qa_copy.py" "$W/good.md"
-run "'אחריות לכל החיים' / 'מומלץ ע\"י רופאים' נכשלים" gapfail '' -- python3 "$HERE/qa_copy.py" "$W/subtle.md"
+run "'אחריות לכל החיים' / 'מומלץ ע\"י רופאים' נכשלים" fail 'אחריות בלי גבול' -- python3 "$HERE/qa_copy.py" "$W/subtle.md"
 
 echo "== 3. מסמכים ואקסל"
 python3 - "$W" <<'E' 2>/dev/null
@@ -74,6 +76,13 @@ rm -rf "$W/img"; mkdir -p "$W/img"
 python3 -c "from PIL import Image,ImageDraw;i=Image.new('RGB',(1080,1080),'white');ImageDraw.Draw(i).text((2,2),'x',fill=(235,235,235));i.save('$W/img/a.png')"
 run "פוסט בגודל נכון עם טקסט בלתי קריא (בלי layout.json) נכשל" gapfail '' -- python3 -I "$HERE/qa_image.py" "$W/img" --out "$W/iq2"
 
+echo "== 4ב. ערכת מותג"
+mkdir -p "$W/brand"
+echo '{"name":"מטענים בע\"מ","phone":"03-0000000","site":"x.co.il","tagline":"טוען מהר","colors":{"bg":"#ffffff","text":"#eeeeee","accent":"#0a7","onAccent":"#ffffff"},"logo":{}}' >"$W/brand/bad.json"
+echo '{"name":"מטענים בע\"מ","phone":"03-0000000","site":"x.co.il","tagline":"טוען מהר","colors":{"bg":"#ffffff","text":"#111111","surface":"#f4f4f4","muted":"#555555","accent":"#0b5d4b","onAccent":"#ffffff"},"logo":{}}' >"$W/brand/good.json"
+run "מותג עם טקסט בהיר על לבן נכשל"         fail    'ניגודיות text' -- python3 "$HERE/brand_check.py" "$W/brand/bad.json"
+run "מותג תקין עובר (טיוטה)"                pass    ''      -- python3 "$HERE/brand_check.py" "$W/brand/good.json"
+
 echo "== 5. וידאו"
 if need ffmpeg "וידאו"; then
   ffmpeg -loglevel error -f lavfi -i color=black:s=1080x1920:d=3 -f lavfi -i anullsrc=r=48000:cl=stereo -t 3 -c:v libx264 -c:a aac -shortest "$W/black.mp4"
@@ -87,7 +96,7 @@ echo "== 6. אתרים"
   mkdir -p "$W/site"
   echo '<!doctype html><html><head><meta charset=utf-8><title>x</title></head><body><div style="width:900px;color:#bbb">אפור</div><img src="no.png"><h1>א</h1><h1>ב</h1></body></html>' >"$W/site/index.html"
   run "אתר שבור נכשל"                       fail    'horizontal scroll' -- env NODE_PATH="$(npm root -g)" timeout 300 node "$HERE/qa_web.mjs" "$W/site" "$W/wb"
-  run "התבנית עם [יתרון 1] וטופס הדגמה נכשלת כמסירה סופית" gapfail '' -- env NODE_PATH="$(npm root -g)" timeout 400 node "$HERE/qa_web.mjs" "$ROOT/templates/web-landing" "$W/wt"
+  run "התבנית עם [יתרון 1] וטופס הדגמה נכשלת כמסירה סופית (--final)" fail 'DEMO mode' -- env NODE_PATH="$(npm root -g)" timeout 400 node "$HERE/qa_web.mjs" "$ROOT/templates/web-landing" "$W/wt" --final
 
 echo "== 7. הרשאות (שרת עם חור IDOR)"
   cat >"$W/srv.mjs" <<'E'
@@ -103,6 +112,13 @@ E
   run "משתמש B שרואה הזמנה של A נתפס"      fail    "contains A's data" -- timeout 120 node "$HERE/qa_authz.mjs" "$W/authz.json" "$W/authz-report.json"
   kill $SRV 2>/dev/null; SRV=
 fi
+
+echo "== 8. קריוקי (רק כשיש סביבה ופלט קיים: KARAOKE_TIMING=<...-timing-orig.json>)"
+KPY="${KARAOKE_PY:-$HOME/.venvs/karaoke/bin/python}"
+if [ -n "${KARAOKE_TIMING:-}" ] && [ -x "$KPY" ]; then
+  run "קריוקי אמיתי עובר את בדיקת הסנכרון"     pass    ''   -- "$KPY" "$HERE/karaoke/qa_karaoke.py" "$KARAOKE_TIMING" --out "$W/kq0" --no-bleed-model
+  run "קריוקי מוזז ב-0.4 שנ' נכשל"             fail    'FAIL' -- "$KPY" "$HERE/karaoke/qa_karaoke.py" "$KARAOKE_TIMING" --out "$W/kq1" --no-bleed-model --shift 0.4
+else say SKIP "קריוקי (אין KARAOKE_TIMING או ~/.venvs/karaoke)"; fi
 
 echo
 echo "סיכום: $ok OK, $gap GAP (חורים ידועים, REVIEW.md), $broken BROKEN"

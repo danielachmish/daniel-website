@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// qa_web.mjs <url-or-file-or-dir> [outdir]
+// qa_web.mjs <url-or-file-or-dir> [outdir] [--final]   (--final = delivery: placeholders, "לאשר", demo-mode forms FAIL)
 // Agency-grade web QA before delivery. Prints PASS/WARN/FAIL; exits 1 on any FAIL.
 //  - Screenshots (full + first screen) at 360 / 390 / 768 / 1440
 //  - Console errors, failed same-origin requests
@@ -29,8 +29,10 @@ try { const axePath = (() => { for (const base of [import.meta.url, path.join(pr
   try { return createRequire(base).resolve('axe-core/axe.min.js'); } catch {} } return null; })();
   if (axePath) axeSource = fs.readFileSync(axePath, 'utf8'); } catch {}
 
-const [, , target, outArg] = process.argv;
-if (!target) { console.error('Usage: node qa_web.mjs <url-or-file-or-dir> [outdir]'); process.exit(2); }
+// --final = מסירה ללקוח / עלייה לאוויר: טקסט זמני, "לאשר" וטופס במצב הדגמה הופכים ל-FAIL (בלי הדגל: WARN, לטיוטה)
+const FINAL = process.argv.includes('--final') || process.env.QA_FINAL === '1';
+const [target, outArg] = process.argv.slice(2).filter(a => a !== '--final');
+if (!target) { console.error('Usage: node qa_web.mjs <url-or-file-or-dir> [outdir] [--final]'); process.exit(2); }
 const OUT = path.resolve(outArg || './qa_web_out');
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -358,10 +360,11 @@ try {
     s.inputNoLabel.length ? fail(`form fields without label: ${s.inputNoLabel.join(', ')}`) : pass('all form fields labelled');
     s.btnNoName.length ? fail(`buttons/links without accessible name: ${s.btnNoName.join(', ')}`) : pass('all buttons/links named');
     s.lorem ? fail('lorem ipsum on the page') : pass('no lorem ipsum');
-    if (s.placeholders.length) warn(`${s.placeholders.length} bracket placeholder(s) left (template text?): ${s.placeholders.slice(0, 5).join(' ')}`);
-    if (s.tbcCount) warn(`${s.tbcCount} item(s) marked "לאשר": list them for the client, none may go live unconfirmed`);
+    const finalOr = FINAL ? fail : warn;
+    if (s.placeholders.length) finalOr(`${s.placeholders.length} bracket placeholder(s) left (template text?): ${s.placeholders.slice(0, 5).join(' ')}`);
+    if (s.tbcCount) finalOr(`${s.tbcCount} item(s) marked "לאשר": list them for the client, none may go live unconfirmed`);
     for (const f of s.forms) {
-      if (f.demo) warn(`form ${f.id} is in DEMO mode (data-demo="true"): leads go nowhere. Remove before launch`);
+      if (f.demo) finalOr(`form ${f.id} is in DEMO mode (data-demo="true"): leads go nowhere. Remove before launch`);
       f.honeypot ? pass(`form ${f.id} has a honeypot`) : warn(`form ${f.id} has no honeypot / spam trap`);
       if (f.noAutocomplete.length) warn(`form ${f.id} fields without autocomplete: ${f.noAutocomplete.join(', ')}`);
     }

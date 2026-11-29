@@ -1,0 +1,31 @@
+# בודק את הבודקים של ה-Skill בכל שינוי בו. נכשל = בודק הפסיק לתפוס משהו שתפס קודם.
+name: dlx-expert selftest
+on:
+  pull_request:
+    paths: ['.claude/skills/dlx-expert/**', '.github/workflows/dlx-selftest.yml']
+  push:
+    branches: [main]
+    paths: ['.claude/skills/dlx-expert/**']
+jobs:
+  selftest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: כלים
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg poppler-utils tesseract-ocr tesseract-ocr-heb libreoffice-writer libreoffice-calc libreoffice-impress >/dev/null
+          pip install -q python-docx python-pptx openpyxl fonttools pymupdf pillow
+          bash .claude/skills/dlx-expert/templates/documents/install_fonts.sh || true
+      - name: בדיקה מהירה (בלי דפדפן)
+        run: QUICK=1 bash .claude/skills/dlx-expert/scripts/selftest.sh
+      - name: אתר והרשאות (דפדפן)
+        run: |
+          npm i -g playwright@1.48.2 axe-core@4.10.2
+          npx -y playwright@1.48.2 install --with-deps chromium
+          NODE_PATH=$(npm root -g) bash .claude/skills/dlx-expert/scripts/selftest.sh

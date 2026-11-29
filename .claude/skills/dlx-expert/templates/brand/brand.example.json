@@ -1,0 +1,14 @@
+{
+  "name": "שם העסק",
+  "site": "example.co.il",
+  "phone": "[טלפון]",
+  "whatsapp": "[מספר וואטסאפ, אם שונה]",
+  "address": "[כתובת, אם רלוונטי]",
+  "tagline": "[סלוגן מאושר]",
+  "colors": {"bg": "#0a0b09", "surface": "#1a2014", "accent": "#84cc2d", "text": "#ffffff", "muted": "#b9c2b1", "onAccent": "#0a0b09"},
+  "font": null,
+  "logo": {"onDark": "assets/logo_dark.png", "onLight": null},
+  "voice": "[איך העסק מדבר: למשל 'ישיר, חם, בלי סלנג'. מתוך דוגמאות שהלקוח כתב]",
+  "never": ["[מילים, טענות או צבעים שהלקוח לא רוצה]"],
+  "facts": "Only what the client confirmed. Everything else stays [לאשר]."
+}
