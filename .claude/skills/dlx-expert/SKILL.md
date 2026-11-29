@@ -30,7 +30,7 @@ allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, WebSearch, WebFetch
 
 | תחום | תבנית / מחולל | בדיקה |
 |---|---|---|
-| סרטון | `templates/remotion-ad/` + `scripts/assets/*` | `qa_video.sh`, `qa_crop.sh` |
+| סרטון | `templates/remotion-ad/` + `scripts/assets/*` | `qa_video.sh` (כולל `qa_video_layout.py`: אזור בטוח, טקסט על מסך, טבעת לחיצה), `qa_crop.sh` |
 | עיצוב ותמונות | `templates/social-graphics/` | `qa_image.py` |
 | שיווק, רשתות, מודעות מכירה | `templates/copy/`, `content_calendar.py` | `qa_copy.py` |
 | אתר / דף נחיתה / חנות | `templates/web-landing/` | `qa_web.mjs` |

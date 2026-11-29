@@ -140,7 +140,7 @@ def ink_marks(a):
     Big shapes, photos, gradients and shadows are skipped: the area around a mark must be one flat colour."""
     H, W, _ = a.shape
     bgc, _ = flat_background(a)
-    ink = np.abs(a - bgc).max(2) > 15  # 235 on white is 20 levels: still caught; JPEG noise / soft rules are not
+    ink = np.abs(a - bgc).max(2) > 12  # 235-on-white text antialiases to ~16-18 levels: keep this low
     if ink.sum() < 8: return []
     grown = np.asarray(Image.fromarray(ink.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(7))) > 0  # join letters into words
     lab, n = label(grown); out = []
@@ -162,7 +162,8 @@ def ink_marks(a):
         if (np.abs(rp - bg).max(1) <= 10).mean() < 0.9: continue  # not on a plain background (gradient, shadow, photo edge)
         px = a[y0:y1, x0:x1].reshape(-1, 3); dd = np.abs(px - bg).max(1)
         core = np.median(px[dd >= np.percentile(dd, 90)], 0); step = np.abs(core - bg).max()
-        if step < 15: continue  # nothing visibly different from the background
+        if step < 12: continue  # nothing visibly different from the background
+        if (np.abs(rp - bg).max(1) >= max(6, 0.5 * step)).mean() > 0.03: continue  # the shape goes on past the mark (rule, outline, gradient band)
         # glyph edges are sharp (bg -> ink within ~2px); glows, shadows and soft gradients are not
         r = a[Y0:Y1, X0:X1]; edge = max(np.abs(r[2:] - r[:-2]).max(2).max(initial=0), np.abs(r[:, 2:] - r[:, :-2]).max(2).max(initial=0))
         if edge < 0.5 * step: continue
@@ -233,7 +234,7 @@ def measure_pixels(im, safe, min_t, head_min, add):
     if unread_ok: add('WARN', f'{len(unread_ok)} text-like mark(s) OCR could not read, contrast/safe zone OK: {", ".join(unread_ok[:3])}{" ..." if len(unread_ok) > 3 else ""} - check them by hand')
     if sizes and max(sizes) < head_min: add('WARN', f'largest text ~{max(sizes):.0f}px < {head_min}px headline min (estimated from OCR box: check it reads at phone size)')
     if not lines and not marks:
-        if a.reshape(-1, 3).std(0).max() < 2: add('WARN', 'image is one flat colour: no text, nothing to measure')
+        if np.ptp(a.reshape(-1, 3), 0).max() == 0: add('WARN', 'image is one flat colour: no text, nothing to measure')
         elif why is None: add('WARN', 'no text found by OCR or by the pixel scan: if the image has text (stylised, on a photo), check contrast/safe zone/size by hand')
     if lines:
         mask = np.zeros((H, W), bool)

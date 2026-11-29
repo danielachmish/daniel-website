@@ -108,7 +108,17 @@ python3 -c "from PIL import Image,ImageDraw;i=Image.new('RGB',(1000,700),'white'
 run "מידה לא מוכרת נכשלת"                 fail    'matches no platform' -- python3 -I "$HERE/qa_image.py" "$W/img" --out "$W/iq"
 rm -rf "$W/img"; mkdir -p "$W/img"
 python3 -c "from PIL import Image,ImageDraw;i=Image.new('RGB',(1080,1080),'white');ImageDraw.Draw(i).text((2,2),'x',fill=(235,235,235));i.save('$W/img/a.png')"
-run "פוסט בגודל נכון עם טקסט בלתי קריא (בלי layout.json) נכשל" gapfail '' -- python3 -I "$HERE/qa_image.py" "$W/img" --out "$W/iq2"
+run "פוסט בגודל נכון עם טקסט בלתי קריא (בלי layout.json) נכשל" fail 'could not read at .*contrast 1\.[0-9]+:1 < 4\.5' -- python3 -I "$HERE/qa_image.py" "$W/img" --out "$W/iq2"
+if need tesseract "מדידת טקסט בתמונה בלי layout.json"; then
+  F="$HERE/../templates/documents/fonts/Heebo-Bold.ttf"
+  rm -rf "$W/img"; mkdir -p "$W/img"
+  python3 -c "from PIL import Image,ImageDraw,ImageFont as T;i=Image.new('RGB',(1080,1920),'white');d=ImageDraw.Draw(i);d.text((540,50),'SUMMER SALE',font=T.truetype('$F',80),fill=(10,10,10),anchor='mm');d.text((540,900),'NEW SEASON',font=T.truetype('$F',110),fill=(10,10,10),anchor='mm');i.save('$W/img/s.png')"
+  run "סטורי עם טקסט ב-5% העליונים (בלי layout.json) נכשל" fail 'text outside safe zone at .*SUMMER' -- python3 -I "$HERE/qa_image.py" "$W/img" --out "$W/iq3"
+  rm -rf "$W/img"; mkdir -p "$W/img"
+  python3 -c "from PIL import Image,ImageDraw,ImageFont as T;i=Image.new('RGB',(1080,1080),(250,248,240));d=ImageDraw.Draw(i);d.text((540,420),'מבצע סוף העונה',font=T.truetype('$F',110),fill=(20,30,60),anchor='mm');d.text((540,600),'SUMMER SALE 40%',font=T.truetype('$F',90),fill=(20,30,60),anchor='mm');i.save('$W/img/g.png')"
+  run "פוסט תקין (בלי layout.json) עובר מדידה" pass '' -- python3 -I "$HERE/qa_image.py" "$W/img" --out "$W/iq4"
+fi
+# ---- סוף הקטע ----
 
 echo "== 4ב. ערכת מותג"
 mkdir -p "$W/brand"
@@ -121,8 +131,32 @@ echo "== 5. וידאו"
 if need ffmpeg "וידאו"; then
   ffmpeg -loglevel error -f lavfi -i color=black:s=1080x1920:d=3 -f lavfi -i anullsrc=r=48000:cl=stereo -t 3 -c:v libx264 -c:a aac -shortest "$W/black.mp4"
   run "סרטון שחור נכשל"                    fail    'Frame 0 is empty' -- bash "$HERE/qa_video.sh" "$W/black.mp4" "$W/v"
-  run "פסקול שקט (-inf LUFS) נכשל"          gapfail 'FAIL.*(silent|-inf|שקט)' -- bash "$HERE/qa_video.sh" "$W/black.mp4" "$W/v2"
-  { say GAP "טקסט מחוץ לאזור הבטוח / על מסך הטלפון בסרטון: אין בדיקה אוטומטית בכלל"; gap=$((gap+1)); }
+  run "פסקול שקט (-inf LUFS) נכשל"          fail    'FAIL.*Silent soundtrack' -- bash "$HERE/qa_video.sh" "$W/black.mp4" "$W/v2"
+  run "פסקול שקט עם NO_AUDIO_OK=1 רק אזהרה" fail    'WARN.*Silent soundtrack.*NO_AUDIO_OK' -- env NO_AUDIO_OK=1 bash "$HERE/qa_video.sh" "$W/black.mp4" "$W/v2b"
+  F="$ROOT/templates/documents/fonts/Heebo-Bold.ttf"
+  for y in 60 800; do
+    ffmpeg -loglevel error -f lavfi -i color=c=0x203040:s=1080x1920:d=3 \
+      -vf "drawtext=fontfile=$F:text='SALE 50 OFF TODAY':fontsize=90:fontcolor=white:x=(w-tw)/2:y=$y" -c:v libx264 -pix_fmt yuv420p "$W/txt$y.mp4"
+  done
+  if need tesseract "OCR לאזור הבטוח"; then
+    run "טקסט ב-y=60 בלי layout.json נכשל (OCR)"  fail 'FAIL.*ocr text outside the safe zone' -- bash "$HERE/qa_video.sh" "$W/txt60.mp4" "$W/vt1"
+    run "טקסט ב-y=800 עובר את ה-OCR"             pass '' -- bash "$HERE/qa_video.sh" "$W/txt800.mp4" "$W/vt2"
+  fi
+  # layout.json (כמו ש-render.mjs של התבנית כותב): כותרת ב-y=100, כיתוב על מסך הטלפון, טבעת לחיצה על כפתור
+  python3 - "$W/txt800.layout.json" <<'PY'
+import json, sys
+els = [{"k": "text", "id": "headline", "b": [200, 100, 680, 120], "o": 1},
+       {"k": "text", "id": "caption", "b": [230, 900, 620, 60], "o": 1},
+       {"k": "screen", "id": "phone-screen", "b": [300, 580, 480, 1040], "o": 1},
+       {"k": "screen-text", "id": "button", "b": [400, 860, 280, 40], "o": 1},
+       {"k": "overlay", "id": "tap-ring", "b": [480, 840, 80, 80], "o": 1, "round": 1}]
+json.dump({"version": 1, "width": 1080, "height": 1920, "fps": 30, "durationInFrames": 90,
+           "frames": [{"f": f, "t": f / 30, "els": els} for f in range(90)]}, open(sys.argv[1], "w"))
+PY
+  run "layout.json: כותרת מחוץ לאזור הבטוח נכשלת"  fail 'FAIL.*text outside the safe zone.*headline' -- python3 "$HERE/qa_video_layout.py" "$W/txt800.layout.json"
+  run "layout.json ליד הסרטון: כיתוב על מסך הטלפון נכשל" fail 'FAIL.*text on top of a device screen.*caption' -- bash "$HERE/qa_video.sh" "$W/txt800.mp4" "$W/vt3"
+  run "layout.json: טבעת לחיצה על טקסט נכשלת"      fail 'FAIL.*tap ring.*button' -- python3 "$HERE/qa_video_layout.py" "$W/txt800.layout.json"
+  rm -f "$W/txt800.layout.json"
 fi
 
 if [ -z "${QUICK:-}" ]; then
