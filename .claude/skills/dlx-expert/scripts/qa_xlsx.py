@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""qa_xlsx.py <workbook.xlsx> [out_dir] [--allow 0,1] [--data-sheets "גיליון נתונים,Data"] [--target excel2019] [--mutate N] [--mutate-warn] [--no-render]
+"""qa_xlsx.py <workbook.xlsx> [out_dir] [--allow 0,1] [--data-sheets "גיליון נתונים,Data"] [--target excel2019] [--mutate N] [--mutate-warn] [--no-render] [--final] [--finalize OUT.xlsx]
 
 Mandatory spreadsheet QA before delivery. Recalculates a COPY headless in LibreOffice (the client's file is
 never touched), then checks the computed values, not just the formulas:
@@ -19,6 +19,13 @@ never touched), then checks the computed values, not just the formulas:
         --mutate N samples N rows, --mutate 0 skips; --mutate-warn downgrades to WARN for a client file you only fix)
   WARN  IFERROR/IFNA that can hide errors; some mutations not noticed by the checks
   WARN  formulas that point at empty cells; volatile OFFSET/INDIRECT; functions missing in --target Excel version
+  WARN  an input whose number format rounds what was typed (0.015 in a 1-decimal %)
+  FAIL  printed body text under ~8pt (rendered PDF); WARN an almost-empty spill-over page
+  WARN  formula cells saved without a cached value (FAIL with --final): previews in WhatsApp / iPhone Files / Gmail
+        show them blank. --finalize OUT.xlsx writes the deliverable: the original file with every computed value
+        cached (only <v> is added; styles, validation, protection, charts and names untouched)
+  ALWAYS writes <out_dir>/numbers.json (every named result with its label): the single source of numbers for the
+        documents and the deck (qa_facts.py --cross compares them)
 
 Writes <out_dir>/recalculated.xlsx and qa_xlsx_report.txt, and (unless --no-render) a PDF + PNG of every page
 via LibreOffice/pdftoppm, which you must OPEN and LOOK at (RTL, cut columns, ####, readable dashboard).
@@ -68,7 +75,8 @@ def args():
     a = sys.argv[1:]
     if not a or a[0] in ("-h", "--help"):
         sys.exit(__doc__)
-    opts = {"allow": {0.0, 1.0}, "data": set(), "target": None, "render": True, "mutate": -1, "mutate_warn": False}
+    opts = {"allow": {0.0, 1.0}, "data": set(), "target": None, "render": True, "mutate": -1, "mutate_warn": False,
+            "final": False, "finalize": None}
     pos = []
     i = 0
     while i < len(a):
@@ -84,6 +92,10 @@ def args():
             opts["mutate_warn"] = True; i += 1
         elif a[i] == "--no-render":
             opts["render"] = False; i += 1
+        elif a[i] == "--final":
+            opts["final"] = True; i += 1
+        elif a[i] == "--finalize":
+            opts["finalize"] = Path(a[i + 1]).resolve(); opts["final"] = True; i += 2
         else:
             pos.append(a[i]); i += 1
     src = Path(pos[0]).resolve()
@@ -125,6 +137,27 @@ def recalc(src, out, lo):
 
 
 A1 = re.compile(r"^(\$?)([A-Za-z]{1,3})(\$?)(\d+)$")
+# a period / column label that is a date, not a number typed as text: "23.8", "23/8", "23.8.27", "יום ב׳ 23.8", "9:00"
+DATE_LABEL = re.compile(r"(?:[\u0590-\u05ff׳\"'\s]{1,12})?(?:\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?|\d{1,2}:\d{2})"
+                        r"(?:\s*[–-]\s*(?:\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?|\d{1,2}:\d{2}))?")
+LINK = re.compile(r"=\s*(?:'((?:[^']|'')+)'|([A-Za-z_][\w.]*))?!?\$?([A-Z]{1,3})\$?(\d+)\s*$")
+
+
+def returns_blank(wf, sheet, f, depth=0):
+    """A formula that is a plain link (=B5, ='Sheet'!B5) to a cell that itself may return "" (or is blank and
+    unlocked = an input to fill): its empty value is by design, not a broken formula."""
+    m = LINK.fullmatch(f.strip())
+    if not m or depth > 5:
+        return '""' in f
+    sh = (m.group(1) or m.group(2) or sheet).replace("''", "'")
+    if sh not in wf.sheetnames:
+        return False
+    tgt = wf[sh][f"{m.group(3)}{m.group(4)}"]
+    if tgt.value is None:
+        return not tgt.protection.locked
+    if isinstance(tgt.value, str) and tgt.value.startswith("="):
+        return returns_blank(wf, sh, tgt.value, depth + 1)
+    return isinstance(tgt.value, str) and tgt.value == ""
 
 
 def r1c1(formula, row, col):
@@ -300,6 +333,120 @@ def refs_in(f, here):
         yield (sheet.replace("''", "'") if sheet else here), m.group(3).replace("$", "")
 
 
+def export_numbers(wf, wv, path):
+    """numbers.json: every named single-cell result (KPIs) with its row label, value and the text Excel shows.
+    One source of numbers for the documents and the deck (business-strategy.md)."""
+    import json
+    data = {}
+    for n_, d_ in wf.defined_names.items():
+        if n_.startswith(("QA_", "_xl")):
+            continue
+        try:
+            dest = list(d_.destinations)
+        except Exception:
+            continue
+        if len(dest) != 1 or ":" in dest[0][1] or dest[0][0] not in wf.sheetnames:
+            continue
+        sh, co = dest[0][0], dest[0][1].replace("$", "")
+        v = wv[sh][co].value
+        if isinstance(v, bool) or not isinstance(v, (int, float, str, datetime.datetime)) or v == "":
+            continue
+        label = wf[sh].cell(row=wf[sh][co].row, column=1).value or n_
+        fmt = wf[sh][co].number_format or ""
+        if isinstance(v, datetime.datetime):
+            v = v.date().isoformat()
+        data[str(label)] = {"name": n_, "value": v, "format": fmt,
+                            "display": (f"{v * 100:.4g}%" if isinstance(v, (int, float)) and "%" in fmt else v)}
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def finalize(src, recalculated, dst):
+    """Copy of the ORIGINAL file with each formula's computed value cached in it (<v>), so previews that do not
+    recalculate (WhatsApp, iPhone Files, Gmail) show the numbers. Only the <v> of formula cells is written; styles,
+    validation, protection, charts and names stay exactly as built. Excel still recalculates on open."""
+    import zipfile
+    from lxml import etree
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    wv = openpyxl.load_workbook(recalculated, data_only=True)
+    wo = openpyxl.load_workbook(src)
+    rels = {}
+    with zipfile.ZipFile(src) as z:
+        wbx = etree.fromstring(z.read("xl/workbook.xml"))
+        rx = etree.fromstring(z.read("xl/_rels/workbook.xml.rels"))
+        rid = {r.get("Id"): r.get("Target") for r in rx}
+        for sh in wbx.iter(f"{{{ns}}}sheet"):
+            t = rid[sh.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id")]
+            rels["xl/" + t.lstrip("/").replace("xl/", "", 1) if not t.startswith("/xl/") else t.lstrip("/")] = sh.get("name")
+        with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zo:
+            for item in z.infolist():
+                data = z.read(item.filename)
+                name = rels.get(item.filename)
+                if name and name in wv.sheetnames:
+                    root = etree.fromstring(data)
+                    vs = wv[name]
+                    for c in root.iter(f"{{{ns}}}c"):
+                        f = c.find(f"{{{ns}}}f")
+                        if f is None:
+                            continue
+                        val = vs[c.get("r")].value
+                        old = c.find(f"{{{ns}}}v")
+                        if old is not None:
+                            c.remove(old)
+                        if val is None:
+                            continue
+                        v = etree.SubElement(c, f"{{{ns}}}v")
+                        if isinstance(val, bool):
+                            c.set("t", "b"); v.text = "1" if val else "0"
+                        elif isinstance(val, (int, float)):
+                            c.attrib.pop("t", None); v.text = repr(float(val)) if isinstance(val, float) else str(val)
+                        elif isinstance(val, datetime.datetime):
+                            from openpyxl.utils.datetime import to_excel
+                            c.attrib.pop("t", None); v.text = repr(float(to_excel(val)))
+                        elif isinstance(val, str) and val.startswith("#"):
+                            c.set("t", "e"); v.text = val
+                        else:
+                            c.set("t", "str"); v.text = str(val)
+                    data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+                zo.writestr(item, data)
+    del wo
+
+
+def check_print(pdf):
+    """The printed / PDF model must be readable: body text >= ~8pt on every page (fit-to-page A4 shrank a 12-month
+    model to 4-6pt), and no page that is almost empty (a sliver of rows that spilled over)."""
+    try:
+        import pymupdf
+    except ImportError:
+        W("pymupdf missing: printed text size not measured (pip install pymupdf)")
+        return
+    small, sliver = [], []
+    doc = pymupdf.open(str(pdf))
+    for i, pg in enumerate(doc, 1):
+        sizes, ys = [], []
+        for b in pg.get_text("dict")["blocks"]:
+            for ln in b.get("lines", []):
+                for sp in ln["spans"]:
+                    if sp["text"].strip():
+                        sizes += [sp["size"]] * len(sp["text"].strip())
+                        ys.append(sp["bbox"][3])
+        if not sizes:
+            continue
+        sizes.sort()
+        body = sizes[len(sizes) // 2]
+        if body < 7.5:
+            small.append(f"page {i}: {body:.1f}pt")
+        if len(doc) > 1 and (max(ys) - min(ys)) / pg.rect.height < 0.12 and len(sizes) < 400:
+            sliver.append(f"page {i}")
+    if small:
+        F(f"printed text too small to read ({', '.join(small[:6])}; minimum ~8pt). Rebuild with xlsx_build.py (prints "
+          "at 75% across pages with repeated labels) or widen the paper / cut columns")
+    else:
+        P("printed body text is readable (>= 7.5pt on every page)")
+    if sliver:
+        W(f"almost-empty page(s) in the PDF ({', '.join(sliver[:6])}): a few rows spilled over. Adjust the print "
+          "area / scale before sending the PDF")
+
+
 def main():
     src, out, opts = args()
     if not src.exists():
@@ -371,7 +518,7 @@ def main():
                                 dangling.append(f"{ws.title}!{c.coordinate} -> {sh}!{coord}")
                     if vs is not None:
                         cv = vs[c.coordinate].value
-                        if cv is None and '""' not in f:   # a formula that may legitimately return "" (blank)
+                        if cv is None and not returns_blank(wf, ws.title, f):   # "" by design, or a link to one
                             empty_val.append(f"{ws.title}!{c.coordinate}")
                         elif isinstance(cv, str) and cv.startswith(ERRORS):
                             errs.append(f"{ws.title}!{c.coordinate}={cv}  ({f[:70]})")
@@ -392,6 +539,7 @@ def main():
                 elif isinstance(v, str) and v.startswith(ERRORS):
                     errs.append(f"{ws.title}!{c.coordinate}={v} (typed)")
                 elif isinstance(v, str) and c.column >= 3 and re.search(r"\d[\d,.]{2,}", v) and results_sheet.get(ws.title) \
+                        and not DATE_LABEL.fullmatch(v.strip()) \
                         and not any(isinstance(x.value, str) and x.value.startswith("=") for x in ws[c.row]):
                     frozen.append(f"{ws.title}!{c.coordinate} \"{v[:50]}\"")
         if hebrew:
@@ -517,8 +665,12 @@ def main():
     # in parallel LibreOffice instances. A row whose corruption no check notices is a row nobody is guarding.
     if check_cells and wv and lo and opts["mutate"] != 0:
         check_sheets = {sh for sh, _, _ in check_cells}
+        shadow_sheets = {"QA_shadow"}
+        if "QA_ShadowSheet" in names:
+            shadow_sheets |= {sh_ for sh_, _ in names["QA_ShadowSheet"].destinations}
+        # hidden calculation sheets (audience "personal") are mutated too; only the hidden copy is not
         cand = [(sh, row, cells) for (sh, row), cells in rowmap.items()
-                if sh not in check_sheets and len(cells) >= 3 and wf[sh].sheet_state == "visible"]
+                if sh not in check_sheets and sh not in shadow_sheets and len(cells) >= 3]
         # single named result cells (dashboard KPIs) must be guarded too
         for n_, d_ in names.items():
             try:
@@ -722,6 +874,36 @@ def main():
     (F(f"{len(fmt_bad)} cell(s) with a format that hides the sign or scale: " + " | ".join(fmt_bad[:5])) if fmt_bad
      else P("number formats show every sign and scale"))
 
+    # ---- an input whose format rounds what was typed (0.015 shown as "1.5%" is fine, "0.02" or "2%" is not) ----
+    rounded = []
+    for _, coord_, _, cell in const_cells:
+        fmt_ = (cell.number_format or "General").split(";")[0]
+        if fmt_ in ("General", "@") or not isinstance(cell.value, (int, float)):
+            continue
+        core = re.sub(r'"[^"]*"|\[[^\]]*\]|_.|\\.|\*.', "", fmt_)
+        dec = len(re.search(r"\.([0#?]*)", core).group(1)) if "." in core else 0
+        x = cell.value * (100 if "%" in core else 1)
+        if abs(round(x, dec) - x) > 1e-9 * max(1, abs(x)):
+            rounded.append(f"{cell.parent.title}!{coord_}={cell.value} shown as '{fmt_}'")
+    if rounded:
+        W(f"{len(rounded)} input(s) whose number format rounds the typed value (the reader sees a different number): "
+          + " | ".join(rounded[:6]) + ". Use num3 / pct2 / money2 in xlsx_build")
+
+    # ---- cached values: previews (WhatsApp, iPhone Files, Gmail) show the cached value, not a recalculation ----
+    wc = openpyxl.load_workbook(src, data_only=True)
+    no_cache = [f"{ws.title}!{c.coordinate}" for ws in wf.worksheets if ws.sheet_state == "visible"
+                for r_ in ws.iter_rows() for c in r_
+                if isinstance(c.value, str) and c.value.startswith("=") and wc[ws.title][c.coordinate].value is None
+                and not (wv and wv[ws.title][c.coordinate].value in (None, ""))]
+    if no_cache:
+        (F if opts["final"] else W)(
+            f"{len(no_cache)} formula cell(s) saved without a value ({', '.join(no_cache[:4])}): phone previews show them "
+            "blank. Deliver the copy from --finalize OUT.xlsx (values cached, formulas kept)")
+    if wv:
+        export_numbers(wf, wv, out / "numbers.json")
+        P(f"numbers.json written ({out / 'numbers.json'}): every named result with its label. Docs and decks take "
+          "their numbers from it; qa_facts.py --cross compares them")
+
     # ---- render for eyes ----
     if opts["render"] and rc and shutil.which("soffice"):
         # render the ORIGINAL file (LibreOffice computes it on load); the re-saved copy can lose chart caches
@@ -730,11 +912,30 @@ def main():
                             "--outdir", str(out), str(src)], capture_output=True, timeout=180)
         pdf = out / (src.stem + ".pdf")
         if pdf.exists() and shutil.which("pdftoppm"):
+            for old in out.glob("page-*.png"):
+                old.unlink()
             subprocess.run(["pdftoppm", "-r", "70", "-png", str(pdf), str(out / "page")], capture_output=True)
             pages = sorted(out.glob("page-*.png"))
             P(f"rendered {len(pages)} page(s): {out}/page-*.png  <- OPEN AND LOOK (RTL, #### cut numbers, dashboard)")
+            check_print(pdf)
         else:
             W("could not render PDF/PNG pages (LibreOffice or pdftoppm missing)")
+
+    if opts["finalize"] and wv:
+        nf_ = sum(1 for s_, _ in results if s_ == "FAIL" and "saved without a value" not in _)
+        if nf_:
+            F(f"--finalize: not written ({nf_} FAIL above). Fix first")
+        else:
+            finalize(src, rc, opts["finalize"])
+            wchk = openpyxl.load_workbook(opts["finalize"], data_only=True)
+            left = sum(1 for ws in wf.worksheets if ws.sheet_state == "visible" for r_ in ws.iter_rows() for c in r_
+                       if isinstance(c.value, str) and c.value.startswith("=") and wchk[ws.title][c.coordinate].value is None
+                       and wv[ws.title][c.coordinate].value not in (None, ""))
+            if left:
+                F(f"--finalize: {left} formula cell(s) still without a cached value in {opts['finalize']}")
+            else:
+                P(f"--finalize: {opts['finalize']} written with cached values (formulas, styles, protection kept). DELIVER THIS FILE")
+                results[:] = [x for x in results if "saved without a value" not in x[1]]
 
     lines = [f"{s:5} {m}" for s, m in results]
     nf = sum(1 for s, _ in results if s == "FAIL")

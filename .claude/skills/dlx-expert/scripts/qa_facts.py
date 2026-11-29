@@ -3,6 +3,11 @@
 
 Usage:
   python3 qa_facts.py FILE.(md|txt|docx) [--final] [--max-age-months 24] [--today YYYY-MM-DD]
+  python3 qa_facts.py plan.md deck.pptx model.xlsx [numbers.json] --cross
+
+--cross: every "label: value" line and table cell (md/docx), deck number with its label (pptx, incl. deck_build
+metadata), named result cell and label/value row of the results sheet (xlsx, cached or recalculated values) and
+numbers.json entry is collected; the same label with different values in two files FAILs (rounding-tolerant).
 
 What it checks (business-strategy.md "אמת במספרים", personal-life.md "מידע שמשתנה" / "תקציב שמסתכם"):
   * numbers reconcile - every statement is recomputed and a mismatch beyond rounding FAILs:
@@ -28,6 +33,9 @@ What it checks (business-strategy.md "אמת במספרים", personal-life.md "
   * leftovers - [לאשר ...], [להשלים ...], [...], template brackets like [שם העסק], TODO / TBD / {{x}}:
     FAIL with --final, else WARN.
   * stale sources - a source dated more than --max-age-months (default 24) before today: WARN.
+  * external claims with no sources section (a heading, or a line starting "מקורות" / "Sources"): WARN.
+  Not claims: small plain counts of the plan's own items ("12 משימות", "4 כרטיסים", "יום 2"); lines the client
+  supplied ("הנחתי ש...", "שכתבתם"). Word operators count as arithmetic: "16 ₪ פחות 2.44 ₪ ... נשארים 7.14 ₪".
 Exit 1 on any FAIL.
 """
 import argparse
@@ -365,8 +373,14 @@ def check_pending(pending, group, stats):
 
 
 # ---------------------------------------------------------------- arithmetic: inline statements
-OP = re.compile(r"^(?P<pre>[^\d=;.!?]{0,25}?)\s(?P<op>[×xX*+/÷−-]|–)\s(?P<post>[^\d=;!?]{0,25})$|^\s*(?P<op2>[×*÷/+])\s*$")
-EQ = re.compile(r"^[^\d;.!?]{0,25}?\s*(?P<eq>=|≈|~=)\s*(?:כ-?|~)?\s*[₪$€]?\s*$")
+# operators as symbols or as words ("16 ₪ פחות 2.44 ₪ פחות 6.20 ₪ = 7.36 ₪", "300 כפול 16"); a result after "=" or
+# after "נשאר/נשארים/יוצא/שווה" ("... פחות חומרים 6.20 ₪ נשארים 7.14 ₪")
+WORD_OPS = {"פחות": "-", "ופחות": "-", "ועוד": "+", "פלוס": "+", "כפול": "*", "חלקי": "/", "minus": "-", "plus": "+",
+            "times": "*"}
+OP = re.compile(r"^(?P<pre>[^\d=;.!?]{0,25}?)\s(?P<op>[×xX*+/÷−-]|–|פחות|ופחות|ועוד|פלוס|כפול|חלקי|minus|plus|times)\s"
+                r"(?P<post>[^\d=;!?]{0,25})$|^\s*(?P<op2>[×*÷/+])\s*$")
+EQ = re.compile(r"^[^\d;.!?]{0,25}?\s*(?P<eq>=|≈|~=|נשאר(?:ים|ות|ה)?|יוצא(?:ים|ת)?|שווה|שווים|equals|leaves)\s*"
+                r"(?:כ-?|~)?\s*[₪$€]?\s*$")
 
 
 def check_equations(line, stats):
@@ -381,6 +395,8 @@ def check_equations(line, stats):
             if not m or re.search(r"[A-Za-zא-ת]x|x[A-Za-zא-ת]", sep):
                 break
             op = m.group("op") or m.group("op2")
+            if op in WORD_OPS:
+                op = {"-": "−", "+": "+", "*": "×", "/": "÷"}[WORD_OPS[op]]
             if (m.group("pre") or "") and re.search(r"[,;:(]", m.group("pre") or ""):
                 break
             ops.append({"×": "*", "x": "*", "X": "*", "*": "*", "÷": "/", "/": "/", "+": "+", "−": "-", "-": "-",
@@ -412,7 +428,7 @@ def check_equations(line, stats):
             r.half = (res.tol() / 100) if res.pct else res.tol()
             r.raw = res.raw
             _eval_check(line, vals, ops, halves, r, stats,
-                        approx=eqsym != "=" or res.approx or any(t.approx for t in terms))
+                        approx=eqsym in ("≈", "~=") or res.approx or any(t.approx for t in terms))
             i = j + 2
             continue
         i = max(j, i) + 1
@@ -646,6 +662,7 @@ EXTERNAL = re.compile(
     r"population|households|consumers|businesses|competitor|competition|regulation|\blaw\b|\btax\b|threshold|exempt|"
     r"license|\bvisa\b|passport|ticket|admission|entry fee|\bflights?\b|CAGR|according to|minimum wage", re.I)
 OWN = re.compile(r"לפי הלקוח|לפי נתוני הלקוח|מהלקוח|נתוני העסק|נתוני הלקוח|הנתונים שלנו|הנתונים שלך|\bהנחה\b|הנחת עבודה|"
+                 r"הנחתי ש|הנחנו ש|שכתבתם|שכתבת\b|שמסרתם|שמסרת\b|שסיפרתם|שאמרתם|"
                  r"הנחות:|הערכה שלנו|הערכה:|דוגמת חישוב|להמחשה|\bיעד\b|יעדים|\bתחזית\b|מתוכנן|"
                  r"\(הלקוח\)|\(client\)|assumption|assumed|client data|per client|according to the client|our data|"
                  r"illustrative|example calculation|\btarget\b|forecast|projection", re.I)
@@ -658,6 +675,24 @@ CITE = re.compile(r"\(([^()]{2,80}?),\s*(?:[^()]{0,30}?)(?:19|20)\d\d[^()]{0,20}
 FOOTREF = re.compile(r"\[\^?(\d{1,2})\]|([¹²³⁴⁵⁶⁷⁸⁹])")
 SUP = {"¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9"}
 SRC_HEAD = re.compile(r"מקורות|ביבליוגרפיה|\bsources\b|\breferences\b|bibliography|הערות שוליים|footnotes", re.I)
+# a plain paragraph that works as a heading (doc_build's section titles are plain paragraphs): "מקורות",
+# "מקורות (נבדקו 11/2026)", "Sources:" - short, starts with the word, no sentence after it
+SRC_HEAD_LINE = re.compile(r"^\s*(?:#+\s*)?(?:מקורות|ביבליוגרפיה|הערות שוליים|sources|references|bibliography|footnotes)"
+                           r"(?=\s|:|\(|$)[^.!?]{0,50}$", re.I)
+# plain counts of the work's own things are not claims about the world: "12 משימות", "3 שלבים", "4 כרטיסים",
+# "יום 2", "שלב 3" (a count of what to buy or do, not a fact that needs a source)
+INTERNAL_AFTER = re.compile(r"^\s*(?:משימות|משימה|שלבים|שלב|שקפים|עמודים|פרקים|שאלות|צעדים|סעיפים|נקודות|ימים|לילות|"
+                            r"שבועות|חודשים|שעות|דקות|כרטיסים|מבוגרים|ילדים|אנשים|נוסעים|חדרים|מזוודות|פריטים|"
+                            r"tasks|steps|slides|pages|questions|days|nights|weeks|months|hours|tickets|adults|kids|"
+                            r"people|rooms)\b", re.I)
+INTERNAL_BEFORE = re.compile(r"(?:יום|ביום|שלב|בשלב|משימה|שקף|עמוד|פרק|סעיף|לילה|day|step|task|slide|page|#)\s*$", re.I)
+
+
+def internal_count(n, line):
+    """A small plain integer that only counts / numbers the plan's own items (not a market, price or statistic)."""
+    if n.cur or n.pct or n.thousands or n.scale != 1 or n.dec or abs(n.v) >= 1000:
+        return False
+    return bool(INTERNAL_AFTER.match(line[n.end:]) or INTERNAL_BEFORE.search(line[max(0, n.start - 8):n.start]))
 
 HE_MONTHS = {"ינואר": 1, "פברואר": 2, "מרץ": 3, "מרס": 3, "אפריל": 4, "מאי": 5, "יוני": 6, "יולי": 7, "אוגוסט": 8,
              "ספטמבר": 9, "אוקטובר": 10, "נובמבר": 11, "דצמבר": 12}
@@ -718,13 +753,18 @@ def check_sources(d, final, max_age, today, stats):
     lines = d.lines
     in_src = False
     src_lines, foot = [], {}
+    found_src_section = False
     for kind, t in lines:
         if kind == "h":
             in_src = bool(SRC_HEAD.search(t))
+            found_src_section = found_src_section or in_src
             continue
-        if kind == "p" and SRC_HEAD.fullmatch(t.strip(" :")):
+        if kind == "p" and (SRC_HEAD.fullmatch(t.strip(" :")) or SRC_HEAD_LINE.match(t)):
             in_src = True
+            found_src_section = True
             continue
+        if kind == "h" and in_src:
+            found_src_section = True
         if in_src and t:
             src_lines.append(t)
             m = re.match(r"^\s*\[\^?(\d{1,2})\]:?|^\s*(\d{1,2})[.)]\s", t)
@@ -740,6 +780,8 @@ def check_sources(d, final, max_age, today, stats):
     for i, (kind, t) in enumerate(lines):
         if kind == "h":
             in_src = bool(SRC_HEAD.search(t))
+        elif kind == "p" and SRC_HEAD_LINE.match(t):
+            in_src = True
         if in_src or kind == "b" or not t or SRC_PREFIX.match(t) or re.match(r"^\s*\[\^\d+\]:", t):
             continue
         body = t
@@ -749,7 +791,7 @@ def check_sources(d, final, max_age, today, stats):
         body = URL.sub(" ", body)
         body = re.sub(r"^\s*\d{1,2}[.)]\s", "", body)
         body = FOOTREF.sub(" ", body)
-        subst = [n for n in nums(body) if not is_year(n)]
+        subst = [n for n in nums(body) if not is_year(n) and not internal_count(n, body)]
         if not subst or not EXTERNAL.search(body):
             continue
         if kind == "h" and not any(n.cur or n.pct or n.scale != 1 for n in subst):
@@ -795,6 +837,9 @@ def check_sources(d, final, max_age, today, stats):
         log(lvl, f"מקור בלי תאריך (שנת פרסום או 'נבדק 11/2026'): '{t.strip()[:80]}'")
     for t in tocheck[:8]:
         log("WARN", f"מסומן 'לבדוק' (מותר רק אם זה ברשימת 'לעשות עכשיו' של הלקוח): '{t.strip()[:70]}'")
+    if claims and not found_src_section:
+        log("WARN", f"{claims} נתונים חיצוניים ואין פרק 'מקורות' במסמך (כותרת או שורה שמתחילה ב'מקורות'): "
+                    "רשימת מקורות מרוכזת בסוף, עם קישור ותאריך לכל אחד")
     if claims and not unsourced and not undated:
         log("PASS", f"כל {claims} הנתונים החיצוניים עם מקור ותאריך (או מסומנים כהנחה / נתון של הלקוח)")
     elif not claims:
@@ -851,15 +896,173 @@ def check_leftovers(d, final):
         log("PASS", "אין [לאשר], [להשלים], [...] או TODO")
 
 
+# ---------------------------------------------------------------- cross-file consistency (--cross)
+class _Val:
+    """A value read from a spreadsheet or numbers.json, shaped like Num for qa_deck.same_value (exact: no rounding)."""
+    def __init__(self, v, pct=False, dec=6):
+        self.v = self.lo = self.hi = float(v)
+        self.pct, self.dec, self.scale, self.approx, self.half = pct, dec, 1.0, False, 0.0
+        self.raw = f"{v:,.2f}".rstrip("0").rstrip(".") + ("%" if pct else "")
+
+
+def labelled_md_docx(path):
+    d = read_docx(path) if path.lower().endswith(".docx") else read_md(path)
+    out = []
+    for kind, t in d.lines:
+        if kind == "p":
+            p = kv(t)
+            if p and not p[1].range:
+                out.append((p[0], p[1].raw, p[1]))
+    for rows in d.tables:
+        head = rows[0]
+        for r in rows[1:]:
+            for j, c in enumerate(r[1:], 1):
+                n = cell_num(c) if c else None
+                if n is not None and r[0] and not n.range:
+                    out.append((f"{r[0]} · {head[j] if j < len(head) else j}", c, n))
+    return out
+
+
+def labelled_pptx(path):
+    from pptx import Presentation
+    import qa_deck as Q            # lazy: qa_deck imports this module
+    out = []
+    for i, sl in enumerate(Presentation(path).slides, 1):
+        for label, value in Q.slide_metrics(Q.Slide(i, sl)):
+            v = Q.value_of(value)
+            if v is not None:
+                out.append((label, Q.clean(value), v))
+    return out
+
+
+def labelled_xlsx(path):
+    """Named single cells (KPIs) with the label in column A of their row, and label / value rows of the first
+    (results) sheet. Values are the cached ones; a file without cached values is recalculated in LibreOffice first."""
+    import openpyxl
+    wb = openpyxl.load_workbook(path, data_only=True)
+    wf = openpyxl.load_workbook(path)
+    uncached = any(isinstance(c.value, str) and c.value.startswith("=") and wb[ws.title][c.coordinate].value is None
+                   for ws in wf.worksheets for r in ws.iter_rows() for c in r)
+    if uncached:                    # formulas saved without values (openpyxl, xlsx_build): recalculate a copy
+        import shutil
+        import tempfile
+        from pathlib import Path
+        import qa_xlsx as X
+        if not shutil.which("soffice"):
+            log("WARN", f"--cross: {os.path.basename(path)} has no cached values and LibreOffice is missing: not compared")
+            return []
+        rc, err = X.recalc(Path(path).resolve(), Path(tempfile.mkdtemp(prefix="qa_facts_x_")), X.LO())
+        if not rc:
+            log("WARN", f"--cross: could not recalculate {os.path.basename(path)} ({err})")
+            return []
+        wb = openpyxl.load_workbook(rc, data_only=True)
+    out, seen = [], set()
+
+    def add(ws_name, row, col, label):
+        c = wb[ws_name].cell(row=row, column=col)
+        if not isinstance(c.value, (int, float)) or isinstance(c.value, bool) or not label:
+            return
+        fmt = wf[ws_name].cell(row=row, column=col).number_format or ""
+        pct = "%" in fmt
+        out.append((str(label), str(c.value), _Val(c.value * 100 if pct else c.value, pct)))
+        seen.add((ws_name, row, col))
+    for name, dn in wf.defined_names.items():
+        if name.startswith(("QA_", "_xl")):
+            continue
+        try:
+            dest = list(dn.destinations)
+        except Exception:
+            continue
+        if len(dest) == 1 and ":" not in dest[0][1] and dest[0][0] in wf.sheetnames:
+            from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
+            col, row = coordinate_from_string(dest[0][1].replace("$", ""))
+            add(dest[0][0], row, column_index_from_string(col), wf[dest[0][0]].cell(row=row, column=1).value)
+    first = wf.worksheets[0]
+    for row in first.iter_rows(min_col=1, max_col=3):
+        lab = row[0].value
+        if isinstance(lab, str) and (first.title, row[0].row, 3) not in seen:
+            add(first.title, row[0].row, 3, lab)
+    return out
+
+
+def labelled_json(path):
+    """numbers.json: {"label": value} or [{"label", "value"}] (qa_xlsx.py writes one from the recalculated model)."""
+    import json
+    data = json.load(open(path, encoding="utf-8"))
+    items = data.items() if isinstance(data, dict) else [(x.get("label"), x.get("value")) for x in data]
+    out = []
+    for label, value in items:
+        if isinstance(value, dict):
+            value = value.get("display", value.get("value"))
+        if isinstance(value, (int, float)):
+            out.append((label, str(value), _Val(value)))
+        elif isinstance(value, str):
+            ns = [n for n in nums(clean(value)) if not is_year(n)]
+            if ns:
+                out.append((label, value, ns[0]))
+    return out
+
+
+def check_cross(files):
+    """The same label with different values in different files of one delivery (plan, deck, model): FAIL.
+    Rounding to the digits shown is allowed ("8.6" vs 8.62), "כ-" allows 2%. Within one file a label with several
+    values (tiers, months) is ambiguous: it fails only when no value matches the other file at all."""
+    import qa_deck as Q
+    per_file = {}
+    for f in files:
+        ext = f.lower().rsplit(".", 1)[-1]
+        reader = {"md": labelled_md_docx, "txt": labelled_md_docx, "markdown": labelled_md_docx,
+                  "docx": labelled_md_docx, "pptx": labelled_pptx, "xlsx": labelled_xlsx, "json": labelled_json}.get(ext)
+        if not reader:
+            log("WARN", f"--cross: סוג קובץ לא נתמך ({f})")
+            continue
+        for label, shown, v in reader(f):
+            k = Q.key_of(label)
+            if len(k) >= 3:
+                per_file.setdefault(k, {}).setdefault(f, []).append((label, shown, v))
+    bad, compared = 0, 0
+    for k, by_file in per_file.items():
+        if len(by_file) < 2:
+            continue
+        compared += 1
+        fs = list(by_file)
+        for i in range(len(fs)):
+            for j in range(i + 1, len(fs)):
+                A, B = by_file[fs[i]], by_file[fs[j]]
+                if not any(Q.same_value(a[2], b[2]) for a in A for b in B):
+                    bad += 1
+                    log("FAIL", f"אותו מדד בערכים שונים בין הקבצים ('{A[0][0][:40]}'): "
+                                f"{os.path.basename(fs[i])}: {A[0][1][:20]} · {os.path.basename(fs[j])}: {B[0][1][:20]}. "
+                                "מקור מספרים אחד (numbers.json מהגיליון) לכל הקבצים")
+    if not bad:
+        log("PASS", f"{compared} מדדים מופיעים ביותר מקובץ אחד, ובאותו ערך" if compared
+            else "אין מדד עם אותה תווית ביותר מקובץ אחד (אין מה להשוות; לוודא שהתוויות זהות בכל הקבצים)")
+
+
 # ---------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser(description="fact / arithmetic QA for documents")
     ap.add_argument("file")
+    ap.add_argument("more", nargs="*", help="with --cross: the other files of the same delivery")
+    ap.add_argument("--cross", action="store_true", help="compare labelled numbers across md/docx/pptx/xlsx/json files")
     ap.add_argument("--final", action="store_true", help="delivery: placeholders and unsourced facts FAIL")
     ap.add_argument("--max-age-months", type=int, default=24)
     ap.add_argument("--today", help="YYYY-MM-DD (tests)")
     a = ap.parse_args()
     today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
+    if a.cross:
+        files = [a.file] + a.more
+        check_cross(files)
+        print(f"=== qa_facts --cross: {', '.join(os.path.basename(f) for f in files)} ===")
+        for lvl in ("FAIL", "WARN", "PASS"):
+            for l, m in dict.fromkeys(results):
+                if l == lvl:
+                    print(f"{lvl:4}  {m}")
+        nf = sum(1 for l, _ in results if l == "FAIL")
+        print(f"--- {nf} FAIL, {sum(1 for l, _ in results if l == 'WARN')} WARN")
+        sys.exit(1 if nf else 0)
+    if a.more:
+        sys.exit("several files: add --cross (or check them one by one)")
     ext = a.file.lower().rsplit(".", 1)[-1]
     if ext == "docx":
         d = read_docx(a.file)

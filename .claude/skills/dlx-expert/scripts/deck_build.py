@@ -370,7 +370,7 @@ def k_tiers(sl, t, s, n, total):
         text(sl, M, 6.0, W - 2 * M - 0.35, 0.6, s["note"], MIN_PT, t.ink)
 
 
-MIN_ROW_H = 0.5          # one line of 24pt text plus the cell margins
+MIN_ROW_H = 0.53         # one line of 24pt text plus the cell margins (qa_text.py measures it)
 
 
 def table_fit(n, top, header_h, row_h, rows, reserve):
@@ -461,16 +461,16 @@ def k_ask(sl, t, s, n, total):
                              "from the cash flow / profit share until N x / equity % and valuation). Unknown yet: "
                              "\"terms\": \"[לאשר: ...]\"")
     if s.get("promise") or s.get("terms"):
-        rect(sl, xl, 2.55, half, 3.75, t.dark, MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.05)
+        rect(sl, xl, 2.55, half, 4.15 if s.get("terms") else 3.0, t.dark, MSO_SHAPE.ROUNDED_RECTANGLE, radius=0.05)
         yy = 2.75
         if s.get("promise"):
             prom = s["promise"] if isinstance(s["promise"], list) else [s["promise"]]
             text(sl, xl + 0.35, yy, half - 0.7, 1.25, prom, 28, "FFFFFF", bold=True, spacing=1.0)
             yy += 1.3
         if s.get("terms"):
-            text(sl, xl + 0.35, yy, half - 0.7, 0.9, f"**מה המשקיע מקבל:** {s['terms']}", MIN_PT, "FFFFFF",
-                 spacing=1.0).name = "terms"
-            yy += 0.95
+            text(sl, xl + 0.35, yy, half - 0.7, 1.3, f"**מה המשקיע מקבל:** {s['terms']}", MIN_PT, "FFFFFF",
+                 spacing=1.0).name = "terms"     # up to 3 lines; longer terms go to the notes / a term sheet
+            yy += 1.35
         if s.get("next"):
             text(sl, xl + 0.35, yy, half - 0.7, 0.6, s["next"], MIN_PT, t.accent2, bold=True)
             yy += 0.65

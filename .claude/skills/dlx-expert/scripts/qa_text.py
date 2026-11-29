@@ -29,7 +29,7 @@ Checks (FAIL unless marked WARN):
   cv      pages <= 2 (FAIL), 2 pages = WARN for under ~10 years experience; at least one number in bullets;
           text under 10pt (FAIL); bullets that do not open with a verb (WARN); page under 80% full (WARN)
   pptx    every run >= --min-pt (default 24; shapes named footer-* exempt); text overflowing its box (measured
-          with the real font metrics); > 45 words on a slide (WARN); missing speaker notes (WARN);
+          with the real font metrics); words per slide: > 45 WARN, > 50 FAIL (send: 80 / 90), shared with qa_deck.py; missing speaker notes (WARN);
           pitch: > 15 slides FAIL, < 8 WARN
   pdf     fonts not embedded; fallback fonts (DejaVu/Liberation) instead of the design fonts (WARN);
           last page less than 40% full in a multi-page document (FAIL: rebalance, don't leave a half-empty page)
@@ -46,7 +46,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import json  # noqa: E402
 from hebrew_text import (HARD_LEFTOVER, HEB, OLD_MARKER, PLACEHOLDER, bidi_problems, find_claims,  # noqa: E402
-                         find_dummies, has_hebrew, read_meta, CURRENT_RANGE, CASE_LAW)
+                         find_dummies, has_hebrew, read_meta, count_words, slide_word_limits, CURRENT_RANGE, CASE_LAW)
 
 VAT_RATE = 18  # Israel, from 1.1.2025 (רשות המסים). Verified 11/2026 - re-check every January.
 AI_CLICHES = ["בעולם המשתנה", "חשוב לציין", "לסיכום ניתן לומר", "הנני לפנות", "בעידן של היום", "מהווה פתרון",
@@ -375,6 +375,15 @@ def check_pptx(path, kind):
     from pptx.util import Emu
     prs = Presentation(path)
     meter = Meter()
+    mode = "present"
+    for sl in prs.slides:       # deck_build.py writes the mode into each slide's name (as qa_deck.py reads it)
+        try:
+            if json.loads(sl._element.cSld.get("name") or "{}").get("mode") == "send":
+                mode = "send"
+        except ValueError:
+            pass
+    if ARGS.min_pt < 24:
+        mode = "send"
     texts, small, over, wordy, nonotes, nortl, orphans = [], [], [], [], [], 0, []
     n = len(prs.slides)
     for si, sl in enumerate(prs.slides, 1):
@@ -389,7 +398,7 @@ def check_pptx(path, kind):
             for p in tf.paragraphs:
                 t = "".join(r.text for r in p.runs)
                 texts.append(t)
-                words += len(t.split())
+                words += count_words(t)
                 if has_hebrew(t) and p._p.pPr is not None and p._p.pPr.get("rtl") != "1":
                     nortl += 1
                 sizes = [r.font.size.pt for r in p.runs if r.font.size is not None] or [18.0]
@@ -428,7 +437,7 @@ def check_pptx(path, kind):
                 log("FAIL", f"שקף {si}: [לאשר] בכותרת ('{h[:40]}'). כותרת היא מסר; נתון חסר עובר לגוף השקף")
             if COMPETITOR_CLAIM.search(h) and "[לאשר" in slide_text:
                 log("FAIL", f"שקף {si}: טענה על מתחרים בכותרת ('{h[:40]}') כשתאי ההשוואה לא נבדקו")
-        if words > 45:
+        if words > slide_word_limits(mode)[0]:
             wordy.append((si, words))
         if not (sl.has_notes_slide and sl.notes_slide.notes_text_frame.text.strip()):
             nonotes.append(si)
@@ -443,8 +452,10 @@ def check_pptx(path, kind):
         log("FAIL", f"שקף {si}: טקסט חורג מהתיבה ('{t}...'): צריך {need:.0f}pt גובה, יש {have:.0f}pt")
     if not over:
         log("PASS", "אין טקסט שחורג מהתיבה (נמדד במטריקות של הגופן)")
-    for si, w in wordy:
-        log("WARN", f"שקף {si}: {w} מילים. מצגת להצגה: עד כ-30-45")
+    warn_w, fail_w = slide_word_limits(mode)
+    for si, w in wordy:   # same count and limits as qa_deck.py (hebrew_text.count_words / SLIDE_WORDS)
+        log("FAIL" if w > fail_w else "WARN", f"שקף {si}: {w} מילים (מצגת {'לשליחה' if mode == 'send' else 'להצגה'}: "
+                                                f"עד כ-{warn_w}, מקסימום {fail_w}). מסר אחד לשקף")
     for si, t in orphans:
         log("WARN", f"שקף {si}: מילה יתומה בשורה האחרונה של הכותרת ('...{t}'). לקצר או לשבור אחרת")
     if nonotes:

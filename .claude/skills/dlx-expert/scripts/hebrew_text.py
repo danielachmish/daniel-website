@@ -53,6 +53,22 @@ STRONG_CLAIMS = re.compile(r"הרוב\b|רוב הלקוחות|כבר משלמי�
 SOFT_CLAIMS = re.compile(r"תוך \d+\s*(?:שניות|דקות|שעות|ימים)|ב-?\d+%|\d+%\s*(?:יותר|פחות)|חוסך|מגדיל|מכפיל")
 
 
+# ---------------------------------------------------------------- words on a slide: ONE count, ONE policy
+# qa_deck.py and qa_text.py used to count differently (61 vs 52 on the same slide) with different limits. Both use these.
+_WORD = re.compile(r"[\w\u0590-\u05ff]")
+SLIDE_WORDS = {"present": (45, 50), "send": (80, 90)}     # (WARN above, FAIL above): "עד כ-45 מילים" to present
+
+
+def count_words(text: str) -> int:
+    """Words = whitespace-separated tokens holding a letter or a digit. Separators and symbols alone ("·", "₪", "–",
+    "|") are not words; "[לאשר:" counts as one."""
+    return sum(1 for w in re.split(r"\s+", text or "") if _WORD.search(w))
+
+
+def slide_word_limits(mode: str = "present"):
+    return SLIDE_WORDS.get(mode, SLIDE_WORDS["present"])
+
+
 def has_hebrew(s: str) -> bool:
     return bool(HEB.search(s or ""))
 

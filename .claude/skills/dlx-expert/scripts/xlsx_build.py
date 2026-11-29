@@ -19,6 +19,13 @@ Formula tokens (inside "formula" / "first" strings):
   {Periods:row} the period labels of the calculations sheet
   Bare names (e.g. PricePerDelivery) are scalar inputs, used as Excel defined names.
 
+Spec options: "total_label" (header of column C, default "שנה (סה\"כ או סוף שנה)"); "audience": "personal" (two visible tabs:
+inputs + results; calculations / checks / how-to hidden, one "✔ הכל תקין" line stays on the results sheet);
+"annual": {"title", "rows": [{"label", "ref", "agg": "sum"|"last", "format"}]} = a year-by-year table on the results sheet for
+a 24/36/48-month model (investor / bank: 3 years), with its own checks. Formats: money money2 eur eur2 usd usd2 int num
+num3 pct pct2 text bool month date. Printing: fit-to-width only while the text stays >= 8pt; wider sheets print at 75%
+across pages with the label columns and the header row repeated.
+
 Then ALWAYS: python3 qa_xlsx.py <out.xlsx>  (recalculates headless in LibreOffice and checks).
 """
 import datetime
@@ -58,9 +65,15 @@ BOX = Border(top=THIN, bottom=THIN, left=THIN, right=THIN)
 FORMATS = {
     "money": '₪#,##0;[Red]-₪#,##0',
     "money2": '₪#,##0.00;[Red]-₪#,##0.00',
+    "eur": '€#,##0;[Red]-€#,##0',
+    "eur2": '€#,##0.00;[Red]-€#,##0.00',
+    "usd": '$#,##0;[Red]-$#,##0',
+    "usd2": '$#,##0.00;[Red]-$#,##0.00',
     "int": '#,##0;[Red]-#,##0',
     "num": '#,##0.00',
+    "num3": '#,##0.000',          # inputs like 0.015 kg or a 3-decimal rate: shown as typed, not rounded
     "pct": '0.0#%',
+    "pct2": '0.00#%',             # 1.475% card fee: shown in full
     "text": '@',
     "bool": 'General',
     "month": '[$-40D]mmm yy',
@@ -94,6 +107,10 @@ class Builder:
         else:
             self.periods = spec.get("periods") or die("periods: give \"start\" (YYYY-MM-01) or a list of period labels")
             self.n = len(self.periods)
+        # audience "personal" (a family budget, a trip): two tabs only (inputs + results); calculations, checks and the
+        # hidden copy stay in the file but hidden, and the results sheet shows one "✔ הכל תקין" line plus the how-to
+        self.personal = spec.get("audience", "business") == "personal"
+        self.total_label = spec.get("total_label", "שנה (סה\"כ או סוף שנה)")
         names = {"outputs": "תוצאות", "inputs": "הנחות", "calcs": "חישובים", "checks": "בדיקות", "howto": "איך משתמשים"}
         names.update(spec.get("sheets", {}))
         self.sn = names
@@ -105,7 +122,30 @@ class Builder:
         self.calc_items = {}
         self.out_links = []
         self.shadow_check = None
+        self.shadow_name = "העתק מוגן לבדיקה" if self.personal else "QA_shadow"
+        self.auto_checks = []
+        if spec.get("annual"):
+            self.prepare_annual()
 
+    def prepare_annual(self):
+        """A 3-year (or N-year) summary for an investor / bank: needs whole years of months. Adds the unit-conversion
+        input MonthsPerYear, two helper rows (model year, year-end month) and the checks that guard the table."""
+        if self.n % 12 or self.n < 24:
+            die("annual: the model needs whole years of months (24, 36, 48 ...)")
+        names = {i.get("name") for i in self.spec["inputs"]}
+        if "MonthsPerYear" not in names:
+            self.spec["inputs"].append({"name": "MonthsPerYear", "label": "חודשים בשנה (קבוע המרה)", "value": 12,
+                                        "format": "int", "min": 12, "max": 12, "unit": "חודשים",
+                                        "note": "קבוע המרת יחידות לטבלה השנתית. לא משנים"})
+        if "Tolerance" not in names:
+            self.spec["inputs"].append({"name": "Tolerance", "label": "סטיית עיגול מותרת בבדיקות", "value": 1,
+                                        "format": "money", "min": 0, "max": 100})
+        self.spec.setdefault("calcs", []).extend([
+            {"section": "שנות המודל (לטבלה השנתית)"},
+            {"name": "YearNo", "label": "שנת המודל", "unit": "שנה", "format": "int", "total": "max",
+             "formula": "=ROUNDUP(COUNTA({Periods:upto})/MonthsPerYear,0)"},
+            {"name": "YearEnd", "label": "חודש אחרון בשנה (1 = כן)", "unit": "", "format": "int",
+             "formula": "=IF(MOD(COUNTA({Periods:upto}),MonthsPerYear)=0,1,0)"}])
     # ---------- helpers ----------
     def fmt(self, key):
         """Only the named formats: a free-form format can hide a minus sign or scale numbers (qa_xlsx.py checks it too)."""
@@ -118,8 +158,13 @@ class Builder:
 
     def ref(self, name, here_sheet, j, mod):
         if name == "Periods":
+            pre = "" if here_sheet == self.sn["calcs"] else qs(self.sn["calcs"]) + "!"
+            if mod == "upto":      # first period header .. this period (a running count: model year, year end)
+                if j is None:
+                    die("{Periods:upto} only inside the timeline")
+                return f"{pre}${self.pcol(0)}$2:{self.pcol(j)}$2"
             if mod != "row":
-                die("{Periods} only supports :row")
+                die("{Periods} only supports :row and :upto")
             return f"{qs(self.sn['calcs'])}!${self.pcol(0)}$2:${self.pcol(self.n - 1)}$2"
         if name not in self.rows:
             die(f"unknown row {{{name}}} (define it before use, or it is a scalar: write it without braces)")
@@ -193,20 +238,39 @@ class Builder:
         ws.sheet_view.showGridLines = False
         ws.page_setup.orientation = "landscape"
         ws.page_setup.paperSize = ws.PAPERSIZE_A4
-        ws.page_setup.fitToWidth = 1
-        ws.page_setup.fitToHeight = 0
-        ws.sheet_properties.pageSetUpPr.fitToPage = True
         ws.column_dimensions["A"].width = 44
         ws.column_dimensions["B"].width = 11
         ws.column_dimensions["C"].width = 18
+        width = 44 + 11 + 18
         if with_timeline:
             for j in range(self.n):
                 ws.column_dimensions[self.pcol(j)].width = 13
             ws.column_dimensions[get_column_letter(FIRST_PERIOD_COL + self.n)].width = 60
+            width += 13 * self.n + (60 if key == "inputs" else 0)
+        self.print_setup(ws, width, with_timeline)
         return ws
 
-    def header(self, ws, r, total_label="שנה (סה\"כ או סוף שנה)"):
-        labels = ["", "יחידה", total_label] + list(self.periods)
+    # A4 landscape holds about 135 width units (Arial 11pt) at 100%. Fit-to-width below ~75% prints body text under
+    # 8pt (a 12-month model came out at 4-6pt): then print at 75% across pages, repeating the label columns and the
+    # header row on every page, instead of squeezing.
+    PAGE_UNITS = 135
+
+    def print_setup(self, ws, width_units, timeline):
+        scale = self.PAGE_UNITS / max(1, width_units)
+        ws.page_setup.fitToHeight = 0
+        if scale >= 0.75:
+            ws.page_setup.fitToWidth = 1
+            ws.sheet_properties.pageSetUpPr.fitToPage = True
+        else:
+            ws.sheet_properties.pageSetUpPr.fitToPage = False
+            ws.page_setup.scale = 75
+            if timeline:
+                ws.print_title_cols = "A:C"
+        ws.page_margins.left = ws.page_margins.right = 0.4
+        ws.page_margins.top = ws.page_margins.bottom = 0.5
+
+    def header(self, ws, r, total_label=None):
+        labels = ["", "יחידה", total_label or self.total_label] + list(self.periods)
         for i, t in enumerate(labels):
             if i >= 3 and self.start:
                 j = i - 3
@@ -265,6 +329,7 @@ class Builder:
         ws.cell(row=2, column=1, value="תאים צהובים עם כתב כחול = קלט. כל השאר מחושב ונעול.").font = SUB_FONT
         self.header(ws, 3, "ערך")
         ws.freeze_panes = ws.cell(row=4, column=FIRST_PERIOD_COL)
+        ws.print_title_rows = "3:3"
         note_col = FIRST_PERIOD_COL + self.n
         ws.cell(row=3, column=note_col, value="מקור / הסבר").font = HEAD_FONT
         ws.cell(row=3, column=note_col).fill = HEAD_FILL
@@ -306,6 +371,7 @@ class Builder:
         self.title(ws, self.spec.get("calcs_title", "חישובים (אין כאן קלט: הכל נגזר מההנחות)"))
         self.header(ws, 2)
         ws.freeze_panes = ws.cell(row=3, column=FIRST_PERIOD_COL)
+        ws.print_title_rows = "2:2"
         width = FIRST_PERIOD_COL + self.n - 1
         r = 3
         pending = []
@@ -414,6 +480,8 @@ class Builder:
                     ws.cell(row=r, column=FIRST_PERIOD_COL + j).font = LINK_FONT if not t.get("bold") else Font(name=FONT, bold=True, color="006100")
                 r += 1
             last_row = r - 1
+            if self.spec.get("annual"):
+                last_row = self.build_annual(ws, r + 1)
             ch = out.get("chart")
             if ch:
                 rows = [self.rows["Out_" + x][1] for x in ch["rows"]]
@@ -457,6 +525,56 @@ class Builder:
         ws.freeze_panes = None
         self.ws_out = ws
 
+    def build_annual(self, ws, r):
+        """Year columns D.. on the results sheet: SUMIF by model year (one formula pattern across the row), "last"
+        rows (cash at year end) by SUMIFS on the year-end flag. Every row is guarded by an independent check."""
+        an = self.spec["annual"]
+        years = self.n // 12
+        width = FIRST_PERIOD_COL + years - 1
+        self.section(ws, r, an.get("title", "שנה אחרי שנה"), width)
+        r += 1
+        hdr = r
+        for i, t in enumerate(["", "יחידה", an.get("total_label", f"{years} שנים")]):
+            c = ws.cell(row=r, column=i + 1, value=t)
+            c.fill, c.font = HEAD_FILL, HEAD_FONT
+            c.alignment = Alignment(horizontal="center")
+        for k in range(years):
+            c = ws.cell(row=r, column=FIRST_PERIOD_COL + k, value=f"=COLUMN()-COLUMN($C${hdr})")
+            c.fill, c.font, c.number_format = HEAD_FILL, HEAD_FONT, '"שנה "0'
+            c.alignment = Alignment(horizontal="center")
+        r += 1
+        yr, ye = self.ref("YearNo", ws.title, None, "row"), self.ref("YearEnd", ws.title, None, "row")
+        a, b = get_column_letter(FIRST_PERIOD_COL), get_column_letter(width)
+        for row in an["rows"]:
+            if row["ref"] not in self.rows:
+                die(f"annual: unknown row {row['ref']}")
+            x = self.ref(row["ref"], ws.title, None, "row")
+            agg = row.get("agg", "sum")
+            fmt = self.fmt(row.get("format", "money"))
+            ws.cell(row=r, column=1, value=row["label"]).font = TOTAL_FONT if row.get("bold") else CALC_FONT
+            ws.cell(row=r, column=2, value=row.get("unit", "₪")).font = SUB_FONT
+            for k in range(years):
+                col = get_column_letter(FIRST_PERIOD_COL + k)
+                f = (f"=SUMIF({yr},{col}${hdr},{x})" if agg == "sum" else
+                     f"=SUMIFS({x},{yr},{col}${hdr},{ye},1)")
+                c = ws.cell(row=r, column=FIRST_PERIOD_COL + k, value=f)
+                c.number_format, c.font = fmt, LINK_FONT
+            c = ws.cell(row=r, column=TOTAL_COL, value=f"=SUM({a}{r}:{b}{r})" if agg == "sum" else f"={b}{r}")
+            c.number_format, c.font = fmt, TOTAL_FONT
+            rng = f"{qs(ws.title)}!${a}${r}:${b}${r}"
+            if agg == "sum":
+                self.auto_checks.append({"label": f"טבלה שנתית: '{row['label']}' בכל השנים = סכום כל החודשים",
+                                         "formula": f"=ABS(SUM({rng})-{{{row['ref']}:total}})<=Tolerance"})
+            else:
+                self.auto_checks.append({"label": f"טבלה שנתית: '{row['label']}' = הערך בחודש האחרון של כל שנה",
+                                         "formula": f"=AND(ABS({qs(ws.title)}!${b}${r}-{{{row['ref']}:last}})<=Tolerance,"
+                                                    f"ABS(SUM({rng})-SUMPRODUCT({{YearEnd:row}},{{{row['ref']}:row}}))<=Tolerance)"})
+            r += 1
+        self.auto_checks.append({"label": "שנות המודל: מספר החודשים שמסיימים שנה = מספר העמודות השנתיות, והשנה האחרונה נכונה",
+                                 "formula": f"=AND({{YearEnd:total}}=COUNT({qs(ws.title)}!${a}${hdr}:${b}${hdr}),"
+                                            f"MAX({{YearNo:row}})=COUNT({qs(ws.title)}!${a}${hdr}:${b}${hdr}))"})
+        return r - 1
+
     def build_checks(self):
         ws = self.sheet("checks", with_timeline=False)
         ws.column_dimensions["A"].width = 70
@@ -464,7 +582,7 @@ class Builder:
         ws.cell(row=2, column=1, value="אם שורה הופכת ל-FALSE אחרי שינוי, משהו במודל נשבר. לא למסור ולא להחליט לפי המספרים עד שמתקנים.").font = SUB_FONT
         r = 4
         first = r
-        for chk in self.spec.get("checks", []) + ([self.shadow_check] if self.shadow_check else []):
+        for chk in self.spec.get("checks", []) + self.auto_checks + ([self.shadow_check] if self.shadow_check else []):
             lc = ws.cell(row=r, column=1, value=chk["label"])
             lc.font = CALC_FONT
             lc.alignment = Alignment(wrap_text=True, vertical="top")
@@ -494,7 +612,7 @@ class Builder:
         the visible numbers equal it. Any later edit of a formula, or a number typed over one, turns the check FALSE."""
         if not self.spec.get("shadow_check", True):
             return
-        sh = self.wb.create_sheet("QA_shadow")
+        sh = self.wb.create_sheet(self.shadow_name)
         sh.sheet_state = "hidden"
         calc_rows = [(n, r) for n, (sheet, r, k) in self.rows.items() if sheet == self.sn["calcs"]]
         for name, r in calc_rows:
@@ -551,9 +669,24 @@ class Builder:
         self.build_shadow()
         self.build_checks()
         self.build_howto()
+        if self.personal:
+            # two visible tabs: inputs + results. The model is the same; calculations, checks and the how-to are
+            # hidden (not deleted), the results sheet keeps the one-line "✔ הכל תקין" status and gets the how-to text
+            for key in ("calcs", "checks", "howto"):
+                self.wb[self.sn[key]].sheet_state = "hidden"
+            ws = self.ws_out
+            r = ws.max_row + 2
+            ws.cell(row=r, column=1, value="איך משתמשים").font = SECTION_FONT
+            for line in self.spec.get("howto", []):
+                r += 1
+                c = ws.cell(row=r, column=1, value=line)
+                c.font = Font(name=FONT, size=11)
+                c.alignment = Alignment(wrap_text=False, vertical="top")
+        if self.shadow_check:
+            self.wb.defined_names["QA_ShadowSheet"] = DefinedName("QA_ShadowSheet", attr_text=f"{qs(self.shadow_name)}!$A$1")
         self.rtl_text()
         self.protect()
-        order = [self.sn[k] for k in ("outputs", "inputs", "calcs", "checks", "howto")] + ["QA_shadow"]
+        order = [self.sn[k] for k in ("outputs", "inputs", "calcs", "checks", "howto")] + [self.shadow_name]
         self.wb._sheets.sort(key=lambda w: order.index(w.title))
         self.wb.active = 0
         self.wb.calculation.fullCalcOnLoad = True   # Excel / Sheets compute on open

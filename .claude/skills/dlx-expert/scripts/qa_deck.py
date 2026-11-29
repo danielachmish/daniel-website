@@ -8,8 +8,8 @@ Rules (business-strategy.md, "רף הסוכנות" 5, 6, 7, 12 and "נכשל א�
   * every slide title is a MESSAGE (a sentence with a claim), not a topic label: "שוק" / "הצוות" / "Market" /
     "Thank you" FAIL; a title of 2-3 words that is not a known label WARNs (is it a conclusion?). The title slide
     (deck_build kind "title", or slide 1 of another deck) is exempt. Reading the titles alone should tell the story.
-  * one idea per slide: more than --max-words words on the slide (50; --send: 90) FAILs, above 90% of it WARNs
-    ("עד כ-45 מילים"); more than --max-bullets sentence-like body lines (5+ words each) FAILs, more than 4 WARNs; a body paragraph over 30 words WARNs
+  * one idea per slide: more than 50 words on the slide (--send: 90) FAILs, more than 45 (--send: 80) WARNs
+    ("עד כ-45 מילים"); words and limits come from hebrew_text.count_words / SLIDE_WORDS, shared with qa_text.py; more than --max-bullets sentence-like body lines (5+ words each) FAILs, more than 4 WARNs; a body paragraph over 30 words WARNs
   * every run >= --min-pt (24; --send: 16), shapes named footer-* exempt (same rule as qa_text.py / deck_build.py)
   * speaker notes on every slide
   * a clear ask / next step on one of the last two slides (meeting, pilot, raise, sign, contact, date ...);
@@ -30,6 +30,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qa_facts import nums, is_year, _ev  # noqa: E402
+from hebrew_text import count_words, slide_word_limits  # noqa: E402
 
 try:
     from pptx import Presentation
@@ -161,7 +162,7 @@ class Slide:
 
 
 def words(t):
-    return len([w for w in re.split(r"\s+", t) if re.search(r"\w", w)])
+    return count_words(t)          # hebrew_text.count_words: the same count qa_text.py uses
 
 
 # ---------------------------------------------------------------- metrics (cross-slide consistency)
@@ -344,8 +345,9 @@ def main():
     if not slides:
         log("FAIL", "אין שקפים")
     mode = "send" if a.send or any(s.meta.get("mode") == "send" for s in slides) else "present"
-    max_words = a.max_words or (90 if mode == "send" else 50)
-    warn_words = int(max_words * 0.9)
+    warn_words, max_words = slide_word_limits(mode)        # one policy with qa_text.py (hebrew_text.SLIDE_WORDS)
+    if a.max_words:
+        max_words, warn_words = a.max_words, int(a.max_words * 0.9)
     min_pt = a.min_pt or (16 if mode == "send" else 24)
 
     titles_ok, small, unknown_size, nonotes = 0, [], 0, []
