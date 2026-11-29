@@ -76,6 +76,7 @@ class Doc:
 
     def __init__(self):
         self.lines, self.tables = [], []
+        self.task_rows = set()   # rows of a research-plan / to-collect table: planned work, not claims
         self.row_head = {}        # line index of a table row -> that table's header (context for the source check)
         self._tbl_end = set()
 
@@ -121,6 +122,10 @@ def add_table(d, rows):
     d.tables.append(rows)
     head = rows[0]
     head_txt = " | ".join(head)
+    # a research plan / "data to collect" table lists work still to do ("איך בודקים", "סף מעבר", "מה צריך להביא"):
+    # its numbers are targets of the research, not facts that need a source yet
+    tasks = bool(re.search(r"איך בודקים|\bשיטה\b|סף מעבר|מה צריך להביא|לאיסוף|\bmethod\b|pass threshold|to collect", head_txt,
+                           re.I))
     src_cols = {j for j, h in enumerate(head) if re.search(r"מקור|source|reference", h, re.I)}
     for r in rows:
         parts = []
@@ -131,6 +136,8 @@ def add_table(d, rows):
                 parts.append(c)
         if r is not head:
             d.row_head[len(d.lines)] = head_txt
+            if tasks:
+                d.task_rows.add(len(d.lines))
         d.lines.append(("r", " | ".join(parts)))
     d.lines.append(("b", ""))
     d._tbl_end.add(len(d.lines))
@@ -862,7 +869,7 @@ def check_sources(d, final, max_age, today, stats):
             in_src = bool(SRC_HEAD.search(t))
         elif kind == "p" and SRC_HEAD_LINE.match(t):
             in_src = True
-        if in_src or kind == "b" or not t or SRC_PREFIX.match(t) or re.match(r"^\s*\[\^\d+\]:", t):
+        if in_src or kind == "b" or not t or SRC_PREFIX.match(t) or re.match(r"^\s*\[\^\d+\]:", t) or i in d.task_rows:
             continue
         body = t
         snips = source_snippets(t)

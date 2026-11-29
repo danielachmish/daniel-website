@@ -42,6 +42,7 @@ Spec "sources": [{"claim", "source"}] is stored in the file; qa_text.py accepts 
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -579,8 +580,31 @@ def collect_list(spec):
 
 
 def write_collect(spec, out):
-    """Skeleton decks ship with a RESEARCH PLAN (Word, RTL, landscape): consolidated tasks with why / source /
-    cost / order / pass threshold, and an appendix of every field still empty on the slides."""
+    """Skeleton decks ship with a RESEARCH PLAN (Word, RTL, landscape): consolidated tasks with why / method /
+    cost / order / pass threshold, and an appendix of every field still empty on the slides. Header colour = the
+    deck's brand ("dark"); fitted like doc_build (the appendix never ends on a near-empty page)."""
+    import doc_build as D
+    path = os.path.splitext(out)[0] + ("-research-plan.docx" if spec.get("research_plan") else "-data-to-collect.docx")
+    n_rows = _collect_doc(spec, path, 1.0)
+    try:
+        if shutil.which("soffice"):
+            pages, fill = D.pdf_layout(D.to_pdf(path))
+            if pages > 1 and fill is not None and fill < 0.4:
+                for sc in (0.97, 0.95, 1.03, 1.06, 1.09, 1.12):   # pull the tail back, else spread to fill it
+                    _collect_doc(spec, path, sc)
+                    p2, f2 = D.pdf_layout(D.to_pdf(path))
+                    if p2 < pages or (p2 == pages and f2 is not None and f2 >= 0.4):
+                        break
+                else:
+                    _collect_doc(spec, path, 1.0)
+                    D.to_pdf(path)
+    except (OSError, SystemExit, AttributeError):
+        pass
+    D.SCALE = 1.0
+    return path, n_rows
+
+
+def _collect_doc(spec, path, scale):
     import doc_build as D
     from docx.enum.section import WD_ORIENT
     from docx.shared import Cm as _Cm
@@ -588,18 +612,21 @@ def write_collect(spec, out):
     sec = d.sections[0]
     sec.orientation = WD_ORIENT.LANDSCAPE
     sec.page_width, sec.page_height = _Cm(29.7), _Cm(21.0)
+    D.SCALE = scale
+    head_fill = spec.get("brand", {}).get("dark", "0E1630")
     if spec.get("research_plan"):
         D.para(d, f"{spec.get('title', 'מצגת')}: תוכנית מחקר", size=16, bold=True, font=D.FONT_HEAD, after=2)
         D.para(d, "המצגת היא שלד לעבודה. מה שאפשר היה לבדוק ממקורות ציבוריים כבר בפנים, כהנחה עם מקור ותאריך. "
                   "מה שנשאר הוא מידע שרק אתם יכולים לאסוף. הסדר כאן הוא סדר הביצוע.", size=11, color=D.MUTED,
                after=8, line=1.25)
-        cols = ["#", "מה", "למה זה חשוב (שקף / החלטה)", "מקור / שיטה", "עלות / ימים", "אחרי משימה", "סף מעבר"]
+        # "שיטה", not "מקור": a planned task is not a sourced fact (qa_facts reads a "מקור" column as citations)
+        cols = ["#", "מה", "למה זה חשוב (שקף / החלטה)", "איך בודקים (שיטה)", "עלות / ימים", "אחרי משימה", "סף מעבר"]
         t = d.add_table(rows=1, cols=len(cols))
         D.table_rtl(t)
         D.table_borders(t)
         D.cell_margins(t)
         for i, h in enumerate(cols):
-            D.cell_fill(t.rows[0].cells[i], "0E1630")
+            D.cell_fill(t.rows[0].cells[i], head_fill)
             D.cell_text(t.rows[0].cells[i], h, size=10, bold=True, color="FFFFFF")
         for i, r in enumerate(spec["research_plan"], 1):
             c = t.add_row().cells
@@ -620,7 +647,7 @@ def write_collect(spec, out):
     D.table_borders(t)
     D.cell_margins(t)
     for i, h in enumerate(["שקף", "נושא", "מה צריך להביא"]):
-        D.cell_fill(t.rows[0].cells[i], "0E1630")
+        D.cell_fill(t.rows[0].cells[i], head_fill)
         D.cell_text(t.rows[0].cells[i], h, size=10.5, bold=True, color="FFFFFF")
     for n, topic, what in rows:
         r = t.add_row().cells
@@ -629,9 +656,8 @@ def write_collect(spec, out):
         D.cell_text(r[2], what, size=10.5)
     D.col_widths(t, [1.5, 5.0, 20.2])
     D.rows_keep(t)
-    path = os.path.splitext(out)[0] + ("-research-plan.docx" if spec.get("research_plan") else "-data-to-collect.docx")
     d.save(path)
-    return path, len(rows)
+    return len(rows)
 
 
 def metrics(spec):

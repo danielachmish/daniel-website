@@ -403,6 +403,14 @@ def check_links(src, out, lo, links, wv):
             bad_.append(f"{sh}!{co} '{u[:40]}'")
         elif "wa.me/" in u and not re.search(r"wa\.me/972[1-9]\d{7,8}(?:\?|$)", u):
             bad_.append(f"{sh}!{co} wa.me number not in 972XXXXXXXXX form: '{u[:40]}'")
+        # the message after ?text= must be encoded: a raw & or # cuts it, " and spaces / newlines break the link,
+        # a raw + becomes a space, a % not followed by two hex digits is invalid
+        mt = re.search(r"[?&]text=(.*)$", u, re.S)
+        if mt:
+            raw = sorted(set(re.findall(r'[&#"+ \n]|%(?![0-9A-Fa-f]{2})', mt.group(1))))
+            if raw:
+                bad_.append(f"{sh}!{co} message not encoded ({' '.join(repr(x) for x in raw)}): SUBSTITUTE % first "
+                            "(%25), then & %26, # %23, + %2B, \" %22, CHAR(10) %0A, space %20")
     mp.unlink(missing_ok=True)
     if long_:
         F(f"{len(long_)} link(s) over Excel's 255-character HYPERLINK limit (the click does nothing): " + ", ".join(long_[:5])
