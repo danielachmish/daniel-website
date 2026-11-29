@@ -15,8 +15,8 @@
       "what": "כרטיסים לאקרופוליס בשעה 8:00",
       "when": "עד 30 יום לפני",
       "link": {
-        "text": "hhticket.gr",
-        "url": "https://hhticket.gr"
+        "text": "tickets.hh.gr",
+        "url": "https://tickets.hh.gr"
       }
     },
     {
@@ -96,8 +96,8 @@
   "sources": [
     {
       "claim": "מחיר כניסה לאקרופוליס",
-      "source": "hhticket.gr, נבדק 11/2026",
-      "url": "https://hhticket.gr"
+      "source": "tickets.hh.gr (Hellenic Heritage, האתר הרשמי), נבדק 11/2026",
+      "url": "https://tickets.hh.gr"
     }
   ]
 }
