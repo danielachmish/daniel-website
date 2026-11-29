@@ -8,7 +8,10 @@ Spec "type": cv | quote | letter | plan | itinerary   (examples: templates/docum
   plan       business plan / one-pager / research plan: title block, 5-line summary, KPI strip, sections (text, bullets,
              callout, tables whose total row is computed here), next step, numbered sources with links (A4)
   itinerary  a trip / event plan read on a PHONE: A5 pages, 11.5pt body, each day on its own page (a "card") with
-             times, links to book, plan B; book-now list, budget table with a computed total, safety, sources
+             times, links to book, plan B; book-now list, budget table with a computed total, safety, sources;
+             "budget_b": a second budget version (own page, own computed total); "lodging": "where to sleep" page
+             (options with price range + search date, a cheaper alternative); item "until" / day "until" = end time
+             (activity hours per day are stored for qa_text: WARN over "max_day_hours", default 7, with kids)
   Links: any {"text", "url"} (sources, booking links, "link" on an item) becomes a clickable link in Word and the PDF
   --pdf          also render out.pdf next to the docx with LibreOffice (needs soffice + the fonts installed:
                  bash templates/documents/install_fonts.sh) AND fit it: a CV scales up to fill its page (body
@@ -330,6 +333,8 @@ def set_sources(d, spec):
     from docx.opc.part import Part
     meta = {k: spec[k] for k in ("sources", "supplied") if spec.get(k)}
     meta["type"] = spec.get("type")          # qa_text.py / qa_doc.sh take the document type from here
+    if spec.get("type") == "itinerary":      # qa_text: activity hours per day, plan B that points to a real day
+        meta["itinerary"] = itinerary_meta(spec)
     # a custom XML part, not core_properties.comments (capped at 255 characters: 3 sources crashed the build)
     store_meta(d, meta, lambda n, ct, blob, pkg: Part(PackURI(n), ct, blob, pkg))
 
@@ -488,6 +493,18 @@ def build_plan(spec, out):
     d.save(out)
 
 
+def page_start(d, h):
+    """Start a section on a new page. The empty spacer paragraph left after a table is dropped first: when the table
+    ended at the bottom of a page, that spacer alone became a blank page before the page break."""
+    body = d.element.body
+    prev = h._p.getprevious()
+    if prev is not None and prev.tag == qn("w:p") and not "".join(prev.itertext()).strip() \
+            and prev.getprevious() is not None and prev.getprevious().tag == qn("w:tbl"):
+        body.remove(prev)
+    h.paragraph_format.page_break_before = True
+    return h
+
+
 def build_itinerary(spec, out):
     """A trip the family opens on a phone: A5 pages (a PDF page fills the phone screen), 11.5pt body, one page per
     day with times, links and plan B. The overview (summary, book now, budget) comes first."""
@@ -512,9 +529,31 @@ def build_itinerary(spec, out):
     if spec.get("budget"):
         section_title(d, spec["budget"].get("title", "תקציב"), brand, size=13)
         data_table(d, spec["budget"], brand, size=10.5, width_cm=W_)
+    if spec.get("budget_b"):             # a second version (uses the money left over): its own page, its own total
+        bb = spec["budget_b"]
+        h = section_title(d, bb.get("title", "תקציב, גרסה ב"), brand, size=13)
+        page_start(d, h)
+        if bb.get("intro"):
+            para(d, bb["intro"], size=base, color=MUTED, after=6)
+        data_table(d, bb, brand, size=10.5, width_cm=W_)
+        if bb.get("note"):
+            para(d, bb["note"], size=10, color=MUTED, after=4)
+    if spec.get("lodging"):              # "where to sleep": real places with a price range and the search date
+        lg = spec["lodging"]
+        h = section_title(d, lg.get("title", "איפה לישון"), brand, size=13)
+        page_start(d, h)
+        para(d, " · ".join(x for x in (lg.get("intro"), lg.get("checked")) if x), size=base, color=MUTED, after=6)
+        for o in lg.get("options", []):
+            para(d, " · ".join(x for x in (o["name"], o.get("area")) if x), size=base + 0.5, bold=True,
+                 color=brand, after=1, keep_next=True)
+            line = " · ".join(x for x in (o.get("price"), o.get("why")) if x)
+            rich_line(d, dict(o, text=line) if o.get("link") or o.get("url") else line, size=base, after=6)
+        if lg.get("cheaper"):
+            panel_w(d, "חלופה זולה יותר", lg["cheaper"] if isinstance(lg["cheaper"], list) else [lg["cheaper"]],
+                    brand, W_, base)
     for day in spec.get("days", []):
         h = para(d, day["title"], size=15, bold=True, font=FONT_HEAD, color=brand, after=4, keep_next=True)
-        h.paragraph_format.page_break_before = True
+        page_start(d, h)
         border(h, "bottom", color=brand, sz=8, space=2)
         if day.get("summary"):
             para(d, day["summary"], size=base, color=MUTED, after=6)
@@ -535,12 +574,43 @@ def build_itinerary(spec, out):
             panel_w(d, "תוכנית ב", day["plan_b"] if isinstance(day["plan_b"], list) else [day["plan_b"]], brand, W_, base)
     if spec.get("safety"):
         h = section_title(d, "בטיחות ומספרי חירום", brand, size=13)
-        h.paragraph_format.page_break_before = True
+        page_start(d, h)
         for x in spec["safety"]:
             rich_line(d, x, size=base, after=3)
     sources_list(d, spec, brand, size=10)
     set_sources(d, spec)
     d.save(out)
+
+
+TIME_RE = re.compile(r"^\s*(\d{1,2})[:.](\d{2})\s*$")
+
+
+def _hours(t):
+    m = TIME_RE.match(str(t or ""))
+    return int(m.group(1)) + int(m.group(2)) / 60 if m else None
+
+
+def itinerary_meta(spec):
+    """Per day: first start, end of the last activity ("until" on the item or the day; else last start + 1 hour,
+    stated as an assumption), hours out, plan B text. With kids the limit is spec "max_day_hours" (default 7)."""
+    kids = spec.get("kids")
+    if kids is None:
+        kids = bool(re.search(r"ילד|ילדה|ילדים|תינוק|kids?|children", str(spec.get("travellers", "")), re.I))
+    days = []
+    for n, day in enumerate(spec.get("days", []), 1):
+        times = [(_hours(it.get("time")), _hours(it.get("until"))) for it in day.get("items", [])]
+        starts = [a for a, _ in times if a is not None]
+        end, assumed = _hours(day.get("until")), False
+        if end is None and starts:
+            last_a, last_b = [(a, b) for a, b in times if a is not None][-1]
+            end = max([b for _, b in times if b is not None] + [last_b if last_b is not None else last_a + 1])
+            assumed = last_b is None
+        pb = day.get("plan_b") or []
+        days.append({"n": n, "title": day.get("title", ""), "start": min(starts) if starts else None, "end": end,
+                     "end_assumed": assumed,
+                     "hours": round(end - min(starts), 2) if starts and end is not None else None,
+                     "plan_b": pb if isinstance(pb, list) else [pb]})
+    return {"kids": kids, "max_day_hours": spec.get("max_day_hours", 7), "days": days}
 
 
 def panel_w(d, label, lines, brand, width_cm, size):
@@ -927,7 +997,17 @@ def fit(spec, out):
         pages, fill = run(best)
         return best, pages, fill
     pages, fill = run(1.0)
-    if spec["type"] == "itinerary":        # one page per day by design: a short last day is not a layout fault
+    if spec["type"] == "itinerary":        # one page per day by design: a short last day is not a layout fault,
+        try:                               # but a table tail / plan B spilling alone onto a page is
+            from qa_text import spill_pages
+        except ImportError:
+            return 1.0, pages, fill
+        if spill_pages(os.path.splitext(out)[0] + ".pdf"):
+            for sc in (0.97, 0.95):        # never below 95%: pull the tail back onto its page
+                p2, f2 = run(sc)
+                if not spill_pages(os.path.splitext(out)[0] + ".pdf"):
+                    return sc, p2, f2
+            pages, fill = run(1.0)         # still spills: qa_text fails it, the content is shortened or split
         return 1.0, pages, fill
     if pages > 1 and fill is not None and fill < 0.4:
         for sc in (0.97, 0.95):            # never below 95%: body text stays readable

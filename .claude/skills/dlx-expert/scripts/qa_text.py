@@ -29,6 +29,9 @@ Checks (FAIL unless marked WARN):
   plan    (business plan / one-pager / research plan) and itinerary: external numbers need a sources section (FAIL);
           a web address that is not a clickable link (WARN); a heading alone at the bottom of a page (FAIL); a last
           page under 40% (FAIL, plan with 2+ pages; an itinerary has one page per day); itinerary: plan B per day (WARN);
+          itinerary: any page under 25% that does not open with a heading = spilled tail / total / plan B (FAIL);
+          activity hours per day over spec "max_day_hours" (default 7) with kids (WARN); plan B "ביום אחר" without
+          naming an existing day, or naming a day that does not exist (WARN); "איפה לישון" without a search date (WARN);
           no items table is required (that is the quote check)
   pdf     a time broken across lines ("מ-9:" / "00"); "([9])" nested brackets in Hebrew (FAIL)
   cv      pages <= 2 (FAIL), 2 pages = WARN for under ~10 years experience; at least one number in bullets;
@@ -669,6 +672,72 @@ def page_fill(pdf):
     return (max(ys) / pg.rect.height) if ys else 0.0
 
 
+def spill_pages(pdf, min_fill=0.25):
+    """Itinerary pages that hold only spilled content: [(page, fill, first words)]. A page is a deliberate section
+    start when its top line is a heading (bold, at least 10% above body size: a day title, "בטיחות", "איפה לישון");
+    any other page filled under min_fill (top of page to its last line) is a table tail / total row / plan B that
+    did not fit on its page. A blank page counts too. The last page is included (a sources list alone on it)."""
+    try:
+        import pymupdf
+    except ImportError:
+        return []
+    d = pymupdf.open(pdf)
+    spans = [sp for pg in d for b in pg.get_text("dict")["blocks"] for ln in b.get("lines", []) for sp in ln["spans"]
+             if sp["text"].strip()]
+    sizes = sorted(sp["size"] for sp in spans)
+    body = sizes[len(sizes) // 2] if sizes else 11.5
+    out = []
+    for i, pg in enumerate(d, 1):
+        lines = [ln for b in pg.get_text("dict")["blocks"] for ln in b.get("lines", [])
+                 if any(sp["text"].strip() for sp in ln["spans"]) and ln["bbox"][3] < pg.rect.height * 0.94]
+        if not lines:
+            if i > 1:
+                out.append((i, 0.0, "(עמוד ריק)"))
+            continue
+        fill = max(ln["bbox"][3] for ln in lines) / pg.rect.height
+        top_y = min(ln["bbox"][1] for ln in lines)
+        top = [sp for ln in lines if ln["bbox"][1] <= top_y + 2 for sp in ln["spans"] if sp["text"].strip()]
+        heading = top and all(sp["flags"] & 16 for sp in top) and max(sp["size"] for sp in top) >= body * 1.1
+        if fill < min_fill and not heading:
+            out.append((i, fill, "".join(sp["text"] for sp in top).strip()[:30]))
+    return out
+
+
+def check_itinerary_meta(meta):
+    """Activity hours per day (WARN over max_day_hours with kids) and plan B that sends to "another day" without
+    naming a day that exists, or names a day number the trip does not have."""
+    it = meta.get("itinerary")
+    if not it:
+        return
+    nums = set()
+    for k, dy in enumerate(it.get("days", []), 1):
+        m = re.search(r"יום\s+(\d+)", dy.get("title", ""))
+        nums.add(int(m.group(1)) if m else k)
+    lim = it.get("max_day_hours", 7)
+    long_days = []
+    for dy in it.get("days", []):
+        h = dy.get("hours")
+        if h is not None and it.get("kids") and h > lim:
+            long_days.append(f"{dy['title'][:22]}: {h:g} שעות" + (" (סוף משוער: שעה אחרי הפריט האחרון)"
+                                                                if dy.get("end_assumed") else ""))
+    for x in long_days:
+        log("WARN", f"יום ארוך מדי עם ילדים ({x}, מעל {lim:g}): להוריד עוגן או להכניס מנוחה בצהריים. "
+                    "\"max_day_hours\" ב-spec אם זה מכוון")
+    if it.get("days") and not long_days:
+        hrs = [d["hours"] for d in it["days"] if d.get("hours") is not None]
+        if hrs:
+            log("PASS", f"שעות פעילות ביום: עד {max(hrs):g}" + (f" (גבול עם ילדים: {lim:g})" if it.get("kids") else ""))
+    for dy in it.get("days", []):
+        txt = " ".join(str(x) for x in dy.get("plan_b", []))
+        named = {int(n) for n in re.findall(r"(?:ליום|ביום|יום|day)\s+(\d+)", txt, re.I)}
+        for n in sorted(named - nums):
+            log("WARN", f"תוכנית ב של '{dy['title'][:22]}' מפנה ליום {n}, ואין יום כזה במסלול")
+        if re.search(r"(?:ב|ל)?יום אחר|יום אחר|another day|a different day|later in the (?:trip|week)", txt, re.I) \
+                and not (named & nums) and not re.search(r"(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)", txt):
+            log("WARN", f"תוכנית ב של '{dy['title'][:22]}' אומרת 'ביום אחר' בלי לומר איזה: לכתוב את היום והשעה "
+                        "הפנויה בו (למשל 'ביום 4 ב-16:00')")
+
+
 def check_pdf(pdf):
     pages = None
     try:
@@ -721,11 +790,25 @@ def main():
             check_cv(texts, pages)
         if kind in ("plan", "itinerary"):
             check_plan(doc, texts, pdf, kind)
+        if kind == "itinerary":
+            check_itinerary_meta(read_meta(ARGS.file))
+            if any(t.strip() == "איפה לישון" for t in texts):
+                i0 = next(i for i, t in enumerate(texts) if t.strip() == "איפה לישון")
+                sec = "\n".join(texts[i0:i0 + 40])
+                if not re.search(r"(נבדק|חיפוש|נכון ל)[^\n]{0,20}\d", sec):
+                    log("WARN", "'איפה לישון' בלי תאריך חיפוש: מחיר לינה עתידי הוא 'תקרה לחיפוש, נבדק <תאריך>'")
         if pdf and not LTR_DOC:          # an English (LTR) document: Hebrew reading-order rules don't apply
             check_visual(pdf, texts)
             fill = page_fill(pdf)
             if fill is not None and pages and pages > 1 and fill < 0.4 and kind != "itinerary":   # a day per page
                 log("FAIL", f"העמוד האחרון מלא רק {fill:.0%}: לאזן (לדחוס או להעביר תוכן), לא להשאיר עמוד חצי ריק")
+            if kind == "itinerary":      # a day per page is by design, a tail spilled onto its own page is not
+                sp = spill_pages(pdf)
+                for pg_no, f, first in sp:
+                    log("FAIL", f"עמוד {pg_no} מלא רק {f:.0%} ואינו פותח יום או פרק ('{first}'): זנב של טבלה, שורת "
+                                "סה\"כ או תוכנית ב שגלשו לבד. לקצר את היום או לפצל אותו לשני ימים")
+                if pages and not sp:
+                    log("PASS", "אין עמוד שגלש לבד: כל עמוד פותח יום או פרק")
             if fill is not None and kind == "cv" and pages == 1 and fill < 0.8:
                 log("WARN", f"קורות החיים ממלאים {fill:.0%} מהעמוד: להגדיל גופן/מרווחים (doc_build עושה fit אוטומטי)")
     elif ext == "pptx":
