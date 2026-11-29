@@ -5,11 +5,20 @@
   "subtitle": "דוגמה: כל השמות, הטלפונים והסכומים בדויים. מחליפים בנתונים של הגן",
   "settings": [
     {
-      "name": "AsOf",
-      "label": "נכון לתאריך (מעדכנים לפני ששולחים תזכורות)",
+      "name": "AsOfOverride",
+      "label": "נכון לתאריך: ריק = היום (ממלאים רק כדי לראות תאריך אחר)",
       "value": "2026-11-29",
+      "starter": null,
       "format": "date",
-      "note": "תשלום עם תאריך מאוחר יותר (צ'ק דחוי) לא נספר עד התאריך שלו"
+      "optional": true,
+      "note": "ריק: הקובץ עובד לבד לפי התאריך של היום. תאריך כאן: מקפיא את החישוב לתאריך הזה (לבדיקה, לסגירת חודש)"
+    },
+    {
+      "name": "AsOf",
+      "label": "התאריך שהחישוב משתמש בו",
+      "format": "date",
+      "formula": "=IF(AsOfOverride=\"\",TODAY(),AsOfOverride)",
+      "note": "מחושב. תשלום עם תאריך מאוחר יותר (צ'ק דחוי) לא נספר עד התאריך שלו"
     },
     {
       "name": "YearStart",
@@ -26,10 +35,43 @@
       "max": 12
     },
     {
+      "name": "MaxNames",
+      "label": "ילדים שמופיעים בשמות ובהודעה (קבוע)",
+      "value": 5,
+      "format": "int",
+      "min": 5,
+      "max": 5
+    },
+    {
+      "name": "MaxLinkLen",
+      "label": "אורך מרבי לקישור (מגבלה של אקסל, קבוע)",
+      "value": 255,
+      "format": "int",
+      "min": 255,
+      "max": 255
+    },
+    {
+      "name": "MaxPayTextLen",
+      "label": "אורך מרבי ל'איך משלמים' (קבוע)",
+      "value": 80,
+      "format": "int",
+      "min": 80,
+      "max": 80
+    },
+    {
+      "name": "LineFeed",
+      "label": "קוד ירידת שורה בקישור (קבוע)",
+      "value": 10,
+      "format": "int",
+      "min": 10,
+      "max": 10
+    },
+    {
       "name": "PaymentText",
-      "label": "איך משלמים (נכנס להודעה)",
+      "label": "איך משלמים (נכנס להודעה, עד 80 תווים)",
       "value": "אפשר לשלם בביט לגננת",
       "format": "text",
+      "maxlen": 80,
       "note": "[לאשר: מספר הביט / פרטי חשבון]"
     }
   ],
@@ -58,14 +100,9 @@
       "sheet": "משפחות",
       "rows": 60,
       "key_col": "Phone",
+      "print_rows": "used",
       "title": "משפחות: יתרה, מאז מתי, ותזכורת בלחיצה",
       "columns": [
-        {
-          "name": "Phone",
-          "label": "טלפון הורה",
-          "type": "phone",
-          "width": 14
-        },
         {
           "name": "Parent",
           "label": "שם ההורה",
@@ -73,17 +110,70 @@
           "width": 16
         },
         {
+          "name": "Phone",
+          "label": "טלפון הורה",
+          "type": "phone",
+          "width": 13
+        },
+        {
+          "name": "Balance",
+          "label": "סה\"כ לתשלום",
+          "type": "formula",
+          "format": "money",
+          "width": 11,
+          "formula": "={TuitionOpen}+{ExtrasOpen}"
+        },
+        {
+          "name": "Remind",
+          "label": "תזכורת",
+          "type": "link",
+          "width": 16,
+          "formula": "=IF({Balance}<=0,\"\",HYPERLINK({Url},\"שליחה בוואטסאפ\"))"
+        },
+        {
+          "name": "Since",
+          "label": "מאז מתי",
+          "type": "formula",
+          "format": "text",
+          "width": 13,
+          "formula": "=IF({MonthsBehind}=0,\"\",IF(DATE(YEAR(AsOf),MONTH(AsOf)+1-{MonthsBehind},1)<DATE(YEAR(YearStart),MONTH(YearStart),1),\"מהשנה הקודמת\",TEXT(DATE(YEAR(AsOf),MONTH(AsOf)+1-{MonthsBehind},1),\"mm/yyyy\")))"
+        },
+        {
+          "name": "MonthsBehind",
+          "label": "חודשים בפיגור",
+          "type": "formula",
+          "format": "int",
+          "width": 9,
+          "formula": "=IF({TuitionOpen}<=0,0,1+MIN((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+1,COUNTIF({Cum1}:{Cum12},\"<\"&{TuitionOpen})))"
+        },
+        {
+          "name": "ExtrasOpen",
+          "label": "תוספות פתוחות (טיול וכו')",
+          "type": "formula",
+          "format": "money",
+          "width": 12,
+          "formula": "=SUMIFS({Charges.Amount},{Charges.Phone},{Phone},{Charges.Date},\"<=\"&AsOf)-SUMIFS({Payments.Amount},{Payments.Phone},{Phone},{Payments.Date},\"<=\"&AsOf,{Payments.Type},\"תוספת\")"
+        },
+        {
+          "name": "TuitionOpen",
+          "label": "פתוח בשכר לימוד",
+          "type": "formula",
+          "format": "money",
+          "width": 12,
+          "formula": "={Carry}+{TuitionDue}-{PaidTuition}"
+        },
+        {
           "name": "Carry",
           "label": "יתרה מהשנה הקודמת (+ חוב)",
           "type": "money",
-          "width": 14
+          "width": 13
         },
         {
           "name": "Kids",
           "label": "ילדים",
           "type": "formula",
           "format": "int",
-          "width": 8,
+          "width": 7,
           "formula": "=COUNTIF({Kids.Phone},{Phone})"
         },
         {
@@ -91,16 +181,16 @@
           "label": "שמות הילדים",
           "type": "formula",
           "format": "text",
-          "width": 22,
-          "formula": "=IF(COUNTIF({Kids.Key},{Phone}&\"#1\"),INDEX({Kids.Name},MATCH({Phone}&\"#1\",{Kids.Key},0)),\"\")&IF(COUNTIF({Kids.Key},{Phone}&\"#2\"),\", \"&INDEX({Kids.Name},MATCH({Phone}&\"#2\",{Kids.Key},0)),\"\")&IF(COUNTIF({Kids.Key},{Phone}&\"#3\"),\", \"&INDEX({Kids.Name},MATCH({Phone}&\"#3\",{Kids.Key},0)),\"\")"
+          "width": 24,
+          "formula": "=IF(COUNTIF({Kids.Key},{Phone}&\"#1\"),INDEX({Kids.Name},MATCH({Phone}&\"#1\",{Kids.Key},0)),\"\")&IF(COUNTIF({Kids.Key},{Phone}&\"#2\"),\", \"&INDEX({Kids.Name},MATCH({Phone}&\"#2\",{Kids.Key},0)),\"\")&IF(COUNTIF({Kids.Key},{Phone}&\"#3\"),\", \"&INDEX({Kids.Name},MATCH({Phone}&\"#3\",{Kids.Key},0)),\"\")&IF(COUNTIF({Kids.Key},{Phone}&\"#4\"),\", \"&INDEX({Kids.Name},MATCH({Phone}&\"#4\",{Kids.Key},0)),\"\")&IF(COUNTIF({Kids.Key},{Phone}&\"#5\"),\", \"&INDEX({Kids.Name},MATCH({Phone}&\"#5\",{Kids.Key},0)),\"\")&IF({Kids}>MaxNames,\" ועוד \"&({Kids}-MaxNames),\"\")"
         },
         {
           "name": "Fee",
-          "label": "תשלום חודשי למשפחה",
+          "label": "תשלום חודשי (ילדים רשומים)",
           "type": "formula",
           "format": "money",
           "width": 12,
-          "formula": "=SUMIFS({Kids.Fee},{Kids.Phone},{Phone})"
+          "formula": "=SUMIFS({Kids.Fee},{Kids.Phone},{Phone},{Kids.EM},(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)),{Kids.Months},\">0\")"
         },
         {
           "name": "TuitionDue",
@@ -119,51 +209,50 @@
           "formula": "=SUMIFS({Payments.Amount},{Payments.Phone},{Phone},{Payments.Date},\"<=\"&AsOf,{Payments.Type},\"<>תוספת\")"
         },
         {
-          "name": "TuitionOpen",
-          "label": "פתוח בשכר לימוד",
+          "name": "Pick",
+          "label": "לבחירה (שם · טלפון)",
           "type": "formula",
-          "format": "money",
-          "width": 12,
-          "formula": "={Carry}+{TuitionDue}-{PaidTuition}"
+          "format": "text",
+          "width": 26,
+          "hidden": true,
+          "formula": "={Parent}&\" · \"&{Phone}"
         },
         {
-          "name": "MonthsBehind",
-          "label": "חודשים בפיגור",
+          "name": "Url",
+          "label": "קישור (מחושב)",
+          "type": "formula",
+          "format": "text",
+          "width": 30,
+          "hidden": true,
+          "formula": "=\"https://wa.me/\"&REPLACE({Phone},1,1,\"972\")&\"?text=\"&SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(\"שלום \"&{Parent}&\", לגבי \"&{Names}&\": \"&IF({TuitionOpen}>0,\"שכר לימוד ₪\"&TEXT({TuitionOpen},\"#,##0\")&IF({Since}=\"\",\"\",IF({Since}=\"מהשנה הקודמת\",\" (כולל יתרה מהשנה הקודמת)\",\" (מאז \"&{Since}&\")\")),\"\")&IF(AND({TuitionOpen}>0,{ExtrasOpen}>0),\", \",\"\")&IF({ExtrasOpen}>0,\"תוספות ₪\"&TEXT({ExtrasOpen},\"#,##0\"),\"\")&\". סה\"\"כ ₪\"&TEXT({Balance},\"#,##0\")&\". \"&PaymentText,\"%\",\"%25\"),\"&\",\"%26\"),\"#\",\"%23\"),\"+\",\"%2B\"),\"\"\"\",\"%22\"),CHAR(LineFeed),\"%0A\"),\" \",\"%20\")"
+        },
+        {
+          "name": "Rank",
+          "label": "דירוג יתרה",
           "type": "formula",
           "format": "int",
-          "width": 9,
-          "formula": "=IF({Fee}=0,0,MAX(0,ROUNDUP({TuitionOpen}/{Fee},0)))"
+          "width": 8,
+          "hidden": true,
+          "formula": "=IF({Balance}<=0,0,COUNTIF({Families.Balance},\">\"&{Balance})+COUNTIF({Balance:upto},{Balance}))"
         },
         {
-          "name": "Since",
-          "label": "מאז מתי",
+          "name": "BehindOK",
+          "label": "בדיקת פיגור חודש-חודש (1 = תקין)",
           "type": "formula",
-          "format": "month",
-          "width": 10,
-          "formula": "=IF({MonthsBehind}=0,0,DATE(YEAR(AsOf),MONTH(AsOf)+1-{MonthsBehind},1))"
+          "format": "int",
+          "width": 8,
+          "hidden": true,
+          "formula": "=IF({TuitionOpen}<=0,--({MonthsBehind}=0),--AND((SUMPRODUCT(({Kids.Phone}={Phone})*{Kids.Fee}*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{MonthsBehind}+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{MonthsBehind}+1)-{Kids.SM}))+1)*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{MonthsBehind}+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{MonthsBehind}+1)-{Kids.SM}))+1)>0)))+(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{MonthsBehind}+1)<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*{Carry})>={TuitionOpen},(SUMPRODUCT(({Kids.Phone}={Phone})*{Kids.Fee}*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({MonthsBehind}-1)+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({MonthsBehind}-1)+1)-{Kids.SM}))+1)*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({MonthsBehind}-1)+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({MonthsBehind}-1)+1)-{Kids.SM}))+1)>0)))+(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({MonthsBehind}-1)+1)<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*{Carry})<{TuitionOpen}))"
         },
         {
-          "name": "ExtrasOpen",
-          "label": "תוספות פתוחות (טיול וכו')",
-          "type": "formula",
-          "format": "money",
-          "width": 12,
-          "formula": "=SUMIFS({Charges.Amount},{Charges.Phone},{Phone},{Charges.Date},\"<=\"&AsOf)-SUMIFS({Payments.Amount},{Payments.Phone},{Phone},{Payments.Date},\"<=\"&AsOf,{Payments.Type},\"תוספת\")"
-        },
-        {
-          "name": "Balance",
-          "label": "סה\"כ לתשלום",
+          "name": "Cum",
+          "label": "חיובים בחודשים האחרונים",
           "type": "formula",
           "format": "money",
-          "width": 12,
-          "formula": "={TuitionOpen}+{ExtrasOpen}"
-        },
-        {
-          "name": "Remind",
-          "label": "תזכורת",
-          "type": "link",
-          "width": 14,
-          "formula": "=IF({Balance}<=0,\"\",HYPERLINK(\"https://wa.me/\"&REPLACE({Phone},1,1,\"972\")&\"?text=\"&SUBSTITUTE(\"שלום \"&{Parent}&\", יתרה לתשלום עבור \"&{Names}&\": \"&TEXT({Balance},\"#,##0\")&\" ש\"\"ח. \"&PaymentText,\" \",\"%20\"),\"שליחה בוואטסאפ\"))"
+          "width": 8,
+          "hidden": true,
+          "repeat": 12,
+          "formula": "=SUMPRODUCT(({Kids.Phone}={Phone})*{Kids.Fee}*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(COLUMN()-COLUMN({Cum1})+1)+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(COLUMN()-COLUMN({Cum1})+1)+1)-{Kids.SM}))+1)*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(COLUMN()-COLUMN({Cum1})+1)+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(COLUMN()-COLUMN({Cum1})+1)+1)-{Kids.SM}))+1)>0)))"
         }
       ],
       "highlight": [
@@ -178,24 +267,34 @@
       ],
       "sample": [
         [
-          "0501111111",
           "רונית לוי",
+          "0501111111",
           0
         ],
         [
-          "0522222222",
           "אבי כהן",
+          "0522222222",
           400
         ],
         [
-          "0543333333",
           "מאיה פרץ",
+          "0543333333",
           0
         ],
         [
-          "0524444444",
           "דני ביטון",
+          "0524444444",
           -200
+        ],
+        [
+          "שגית אזולאי",
+          "0535555555",
+          900
+        ],
+        [
+          "יוסי מזרחי",
+          "0506666666",
+          0
         ]
       ]
     },
@@ -204,19 +303,20 @@
       "sheet": "ילדים",
       "rows": 80,
       "key_col": "Name",
+      "print_rows": "used",
       "columns": [
         {
           "name": "Name",
           "label": "שם הילד/ה",
           "type": "text",
-          "width": 16
+          "width": 14
         },
         {
-          "name": "Phone",
-          "label": "טלפון הורה",
+          "name": "Payer",
+          "label": "הורה (שם · טלפון, מהרשימה)",
           "type": "list",
-          "list": "Families.Phone",
-          "width": 14
+          "list": "Families.Pick",
+          "width": 26
         },
         {
           "name": "Group",
@@ -229,7 +329,7 @@
           "name": "Fee",
           "label": "תשלום חודשי",
           "type": "money",
-          "width": 12,
+          "width": 11,
           "min": 0,
           "max": 10000
         },
@@ -240,12 +340,26 @@
           "width": 12
         },
         {
-          "name": "Key",
-          "label": "מספר בתוך המשפחה",
+          "name": "Last",
+          "label": "חודש אחרון (ילד שעזב)",
+          "type": "date",
+          "width": 12
+        },
+        {
+          "name": "Phone",
+          "label": "טלפון (מחושב)",
           "type": "formula",
           "format": "text",
-          "width": 12,
-          "formula": "={Phone}&\"#\"&COUNTIF({Phone:upto},{Phone})"
+          "width": 13,
+          "formula": "=IF(ISNUMBER(FIND(\"·\",{Payer})),TRIM(MID({Payer},FIND(\"·\",{Payer})+1,LEN({Payer}))),TRIM({Payer}))"
+        },
+        {
+          "name": "Months",
+          "label": "חודשים שחויבו",
+          "type": "formula",
+          "format": "int",
+          "width": 9,
+          "formula": "=MAX(0,{EM}-{SM}+1)"
         },
         {
           "name": "Due",
@@ -253,44 +367,92 @@
           "type": "formula",
           "format": "money",
           "width": 12,
-          "formula": "=IF({Start}>AsOf,0,{Fee}*((YEAR(AsOf)-YEAR(MAX({Start},YearStart)))*MonthsPerYear+MONTH(AsOf)-MONTH(MAX({Start},YearStart))+1))"
+          "formula": "={Fee}*{Months}"
+        },
+        {
+          "name": "SM",
+          "label": "חודש ראשון (מספר)",
+          "type": "formula",
+          "format": "int",
+          "width": 8,
+          "hidden": true,
+          "formula": "=YEAR(MAX({Start},YearStart))*MonthsPerYear+MONTH(MAX({Start},YearStart))"
+        },
+        {
+          "name": "EM",
+          "label": "חודש אחרון שחויב (מספר)",
+          "type": "formula",
+          "format": "int",
+          "width": 8,
+          "hidden": true,
+          "formula": "=YEAR(IF({Last}=\"\",AsOf,MIN(AsOf,{Last})))*MonthsPerYear+MONTH(IF({Last}=\"\",AsOf,MIN(AsOf,{Last})))"
+        },
+        {
+          "name": "Key",
+          "label": "מספר בתוך המשפחה",
+          "type": "formula",
+          "format": "text",
+          "width": 16,
+          "hidden": true,
+          "formula": "={Phone}&\"#\"&COUNTIF({Phone:upto},{Phone})"
         }
       ],
       "sample": [
         [
           "נועה",
-          "0501111111",
+          "רונית לוי · 0501111111",
           "בוגרים",
           1800,
-          "2026-09-01"
+          "2026-09-01",
+          ""
         ],
         [
           "איתי",
-          "0501111111",
+          "רונית לוי · 0501111111",
           "צעירים",
           1800,
-          "2026-09-01"
+          "2026-09-01",
+          ""
         ],
         [
           "תמר",
-          "0522222222",
+          "אבי כהן · 0522222222",
           "בוגרים",
           1800,
-          "2026-09-01"
+          "2026-09-01",
+          ""
         ],
         [
           "יואב",
-          "0543333333",
+          "מאיה פרץ · 0543333333",
           "צעירים",
           1800,
-          "2026-10-01"
+          "2026-10-01",
+          ""
         ],
         [
           "שירה",
-          "0524444444",
+          "דני ביטון · 0524444444",
           "בוגרים",
           1800,
-          "2026-09-01"
+          "2026-09-01",
+          ""
+        ],
+        [
+          "ליאור",
+          "שגית אזולאי · 0535555555",
+          "צעירים",
+          1800,
+          "2026-09-01",
+          ""
+        ],
+        [
+          "אורי",
+          "יוסי מזרחי · 0506666666",
+          "בוגרים",
+          1800,
+          "2026-09-01",
+          "2026-10-01"
         ]
       ]
     },
@@ -299,6 +461,7 @@
       "sheet": "חיובים נוספים",
       "rows": 40,
       "key_col": "Date",
+      "print_rows": "used",
       "columns": [
         {
           "name": "Date",
@@ -307,11 +470,11 @@
           "width": 12
         },
         {
-          "name": "Phone",
-          "label": "טלפון הורה",
+          "name": "Payer",
+          "label": "הורה (שם · טלפון, מהרשימה)",
           "type": "list",
-          "list": "Families.Phone",
-          "width": 14
+          "list": "Families.Pick",
+          "width": 26
         },
         {
           "name": "Amount",
@@ -326,30 +489,38 @@
           "label": "על מה",
           "type": "text",
           "width": 20
+        },
+        {
+          "name": "Phone",
+          "label": "טלפון (מחושב)",
+          "type": "formula",
+          "format": "text",
+          "width": 13,
+          "formula": "=IF(ISNUMBER(FIND(\"·\",{Payer})),TRIM(MID({Payer},FIND(\"·\",{Payer})+1,LEN({Payer}))),TRIM({Payer}))"
         }
       ],
       "sample": [
         [
           "2026-11-10",
-          "0501111111",
+          "רונית לוי · 0501111111",
           160,
           "טיול (2 ילדים)"
         ],
         [
           "2026-11-10",
-          "0522222222",
+          "אבי כהן · 0522222222",
           80,
           "טיול"
         ],
         [
           "2026-11-10",
-          "0543333333",
+          "מאיה פרץ · 0543333333",
           80,
           "טיול"
         ],
         [
           "2026-11-10",
-          "0524444444",
+          "דני ביטון · 0524444444",
           80,
           "טיול"
         ]
@@ -360,7 +531,8 @@
       "sheet": "תשלומים",
       "rows": 200,
       "key_col": "Date",
-      "hint": "שורה לכל תשלום. צ'ק חוזר או החזר: סכום במינוס. צ'ק דחוי: התאריך שלו, ונספר רק כשמגיע",
+      "print_rows": "used",
+      "hint": "שורה לכל תשלום. צ'ק חוזר או החזר: סכום במינוס. צ'ק דחוי: התאריך שלו, ונספר רק כשמגיע. סינון: החצים בכותרת",
       "columns": [
         {
           "name": "Date",
@@ -369,11 +541,11 @@
           "width": 12
         },
         {
-          "name": "Phone",
-          "label": "טלפון הורה",
+          "name": "Payer",
+          "label": "הורה (שם · טלפון, מהרשימה)",
           "type": "list",
-          "list": "Families.Phone",
-          "width": 14
+          "list": "Families.Pick",
+          "width": 26
         },
         {
           "name": "Amount",
@@ -399,15 +571,55 @@
         },
         {
           "name": "Note",
-          "label": "הערה",
+          "label": "הערה (תשלום כפול שהוא באמת שניים: כותבים כאן)",
           "type": "text",
-          "width": 20
+          "width": 22
+        },
+        {
+          "name": "Phone",
+          "label": "טלפון (מחושב)",
+          "type": "formula",
+          "format": "text",
+          "width": 13,
+          "formula": "=IF(ISNUMBER(FIND(\"·\",{Payer})),TRIM(MID({Payer},FIND(\"·\",{Payer})+1,LEN({Payer}))),TRIM({Payer}))"
+        },
+        {
+          "name": "Dup",
+          "label": "כפול?",
+          "type": "formula",
+          "format": "text",
+          "width": 8,
+          "formula": "=IF(AND(COUNTIFS({Payments.Date},{Date},{Payments.Phone},{Phone},{Payments.Amount},{Amount})>1,{Note}=\"\"),\"כפול?\",\"\")"
+        },
+        {
+          "name": "FamSeq",
+          "label": "מספר תשלום במשפחה",
+          "type": "formula",
+          "format": "int",
+          "width": 8,
+          "hidden": true,
+          "formula": "=COUNTIF({Phone:upto},{Phone})"
+        },
+        {
+          "name": "PKey",
+          "label": "מפתח לכרטיס",
+          "type": "formula",
+          "format": "text",
+          "width": 16,
+          "hidden": true,
+          "formula": "={Phone}&\"#\"&{FamSeq}"
+        }
+      ],
+      "highlight": [
+        {
+          "when": "={Dup}<>\"\"",
+          "fill": "FFE7A3"
         }
       ],
       "sample": [
         [
           "2026-09-05",
-          "0501111111",
+          "רונית לוי · 0501111111",
           3600,
           "שכר לימוד",
           "הוראת קבע",
@@ -415,7 +627,7 @@
         ],
         [
           "2026-10-05",
-          "0501111111",
+          "רונית לוי · 0501111111",
           3600,
           "שכר לימוד",
           "הוראת קבע",
@@ -423,7 +635,7 @@
         ],
         [
           "2026-11-05",
-          "0501111111",
+          "רונית לוי · 0501111111",
           3600,
           "שכר לימוד",
           "הוראת קבע",
@@ -431,7 +643,7 @@
         ],
         [
           "2026-11-12",
-          "0501111111",
+          "רונית לוי · 0501111111",
           160,
           "תוספת",
           "ביט",
@@ -439,7 +651,7 @@
         ],
         [
           "2026-09-03",
-          "0522222222",
+          "אבי כהן · 0522222222",
           1800,
           "שכר לימוד",
           "צ'ק",
@@ -447,7 +659,7 @@
         ],
         [
           "2026-10-03",
-          "0522222222",
+          "אבי כהן · 0522222222",
           1800,
           "שכר לימוד",
           "צ'ק",
@@ -455,7 +667,7 @@
         ],
         [
           "2026-10-20",
-          "0522222222",
+          "אבי כהן · 0522222222",
           -1800,
           "צ'ק חוזר",
           "צ'ק",
@@ -463,7 +675,7 @@
         ],
         [
           "2026-10-02",
-          "0543333333",
+          "מאיה פרץ · 0543333333",
           1800,
           "שכר לימוד",
           "העברה",
@@ -471,7 +683,7 @@
         ],
         [
           "2026-12-02",
-          "0543333333",
+          "מאיה פרץ · 0543333333",
           1800,
           "שכר לימוד",
           "צ'ק",
@@ -479,11 +691,19 @@
         ],
         [
           "2026-09-01",
-          "0524444444",
+          "דני ביטון · 0524444444",
           5400,
           "שכר לימוד",
           "העברה",
           "שלוש פעימות מראש"
+        ],
+        [
+          "2026-09-04",
+          "יוסי מזרחי · 0506666666",
+          1800,
+          "שכר לימוד",
+          "ביט",
+          ""
         ]
       ]
     }
@@ -523,44 +743,76 @@
         "name": "Kpi_Future",
         "formula": "=SUMIFS({Payments.Amount},{Payments.Date},\">\"&AsOf)"
       }
-    ]
+    ],
+    "top": {
+      "title": "10 היתרות הגדולות (לחיצה = הודעה מוכנה)",
+      "n": 10,
+      "rank": "Families.Rank",
+      "fields": [
+        {
+          "formula": "=INDEX({Families.Parent},{Row})&IF(INDEX({Families.Since},{Row})=\"\",\"\",IF(INDEX({Families.Since},{Row})=\"מהשנה הקודמת\",\" · מהשנה הקודמת\",\" · מאז \"&INDEX({Families.Since},{Row})))"
+        },
+        {
+          "formula": "=HYPERLINK(INDEX({Families.Url},{Row}),\"₪\"&TEXT(INDEX({Families.Balance},{Row}),\"#,##0\")&\" · שליחה\")",
+          "link": true
+        }
+      ]
+    }
   },
   "card": {
     "sheet": "כרטיס משפחה",
     "title": "כרטיס משפחה",
-    "label": "טלפון ההורה",
-    "list": "Families.Phone",
-    "default": "0522222222",
+    "label": "הורה (שם · טלפון)",
+    "list": "Families.Pick",
+    "default": "אבי כהן · 0522222222",
     "fields": [
       {
-        "label": "הורה",
+        "label": "טלפון",
         "format": "text",
-        "formula": "=INDEX({Families.Parent},MATCH({Sel},{Families.Phone},0))"
+        "formula": "=INDEX({Families.Phone},MATCH({Sel},{Families.Pick},0))"
       },
       {
         "label": "ילדים",
         "format": "text",
-        "formula": "=INDEX({Families.Names},MATCH({Sel},{Families.Phone},0))"
+        "formula": "=INDEX({Families.Names},MATCH({Sel},{Families.Pick},0))"
       },
       {
         "label": "סה\"כ לתשלום",
-        "formula": "=INDEX({Families.Balance},MATCH({Sel},{Families.Phone},0))"
+        "formula": "=INDEX({Families.Balance},MATCH({Sel},{Families.Pick},0))"
       },
       {
-        "label": "חודשים בפיגור",
-        "format": "int",
-        "formula": "=INDEX({Families.MonthsBehind},MATCH({Sel},{Families.Phone},0))"
+        "label": "מזה שכר לימוד",
+        "formula": "=INDEX({Families.TuitionOpen},MATCH({Sel},{Families.Pick},0))"
       },
       {
         "label": "מאז מתי",
-        "format": "month",
-        "formula": "=INDEX({Families.Since},MATCH({Sel},{Families.Phone},0))"
+        "format": "text",
+        "formula": "=INDEX({Families.Since},MATCH({Sel},{Families.Pick},0))"
       },
       {
-        "label": "תוספות פתוחות",
-        "formula": "=INDEX({Families.ExtrasOpen},MATCH({Sel},{Families.Phone},0))"
+        "label": "מזה תוספות",
+        "formula": "=INDEX({Families.ExtrasOpen},MATCH({Sel},{Families.Pick},0))"
+      },
+      {
+        "label": "צ'קים דחויים (עוד לא נספרו)",
+        "formula": "=SUMIFS({Payments.Amount},{Payments.Phone},INDEX({Families.Phone},MATCH({Sel},{Families.Pick},0)),{Payments.Date},\">\"&AsOf)"
       }
-    ]
+    ],
+    "history": {
+      "title": "תשלומים (12 הראשונים, כולל צ'קים דחויים)",
+      "rows": 12,
+      "key": "Payments.PKey",
+      "match": "=INDEX({Families.Phone},MATCH({Sel},{Families.Pick},0))",
+      "fields": [
+        {
+          "formula": "=TEXT(INDEX({Payments.Date},{Row}),\"dd/mm/yyyy\")&\" · \"&INDEX({Payments.Type},{Row})&\" · \"&INDEX({Payments.Method},{Row})&IF(INDEX({Payments.Date},{Row})>AsOf,\" · דחוי, ייספר בתאריך שלו\",\"\")"
+        },
+        {
+          "formula": "=INDEX({Payments.Amount},{Row})",
+          "format": "money"
+        }
+      ]
+    }
   },
   "checks": [
     {
@@ -576,16 +828,20 @@
       "formula": "=SUM({Families.Kids})=COUNTIF({Kids.Name},\"?*\")"
     },
     {
-      "label": "שכר הלימוד שחויב = תשלום חודשי × חודשים מתחילת השנה (חישוב וקטורי נפרד)",
-      "formula": "=ABS(SUM({Kids.Due})-SUMPRODUCT(({Kids.Name}<>\"\")*({Kids.Start}<=AsOf)*{Kids.Fee}*(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)+1-((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start})>YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))*(YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))+(YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start})<=YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))*(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))))))<=0"
+      "label": "שכר הלימוד שחויב = תשלום חודשי × חודשים מתחילת השנה עד היום או עד החודש האחרון (חישוב מהתאריכים עצמם)",
+      "formula": "=ABS(SUM({Kids.Due})-SUMPRODUCT(({Kids.Name}<>\"\")*{Kids.Fee}*((((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({Kids.Last}<>\"\")*((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))-((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))+((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))-(YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))))+1)*((((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({Kids.Last}<>\"\")*((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))-((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))+((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))-(YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))))+1)>0))))<=0"
+    },
+    {
+      "label": "חודש אחרון לא לפני חודש ההתחלה",
+      "formula": "=SUMPRODUCT(({Kids.Last}<>\"\")*(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})<YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start})))=0"
     },
     {
       "label": "שכר הלימוד של המשפחות = של הילדים",
       "formula": "=ABS(SUM({Families.TuitionDue})-SUM({Kids.Due}))<=0"
     },
     {
-      "label": "תשלום חודשי של המשפחות = של הילדים",
-      "formula": "=ABS(SUM({Families.Fee})-SUMIF({Kids.Name},\"?*\",{Kids.Fee}))<=0"
+      "label": "תשלום חודשי של המשפחות = של הילדים שרשומים החודש",
+      "formula": "=ABS(SUM({Families.Fee})-SUMPRODUCT(({Kids.Name}<>\"\")*(COUNTIF({Families.Phone},{Kids.Phone})>0)*{Kids.Fee}*({Kids.EM}=(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))*({Kids.SM}<=(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))))<=0"
     },
     {
       "label": "פתוח בשכר לימוד = יתרות קודמות + חיובים − תשלומים",
@@ -600,12 +856,48 @@
       "formula": "=SUMPRODUCT(ABS({Families.Balance}-{Families.TuitionOpen}-{Families.ExtrasOpen}))=0"
     },
     {
-      "label": "חודשים בפיגור: מספיקים לכסות את הפתוח, ואחד פחות כבר לא",
-      "formula": "=SUMPRODUCT(({Families.Phone}<>\"\")*({Families.MonthsBehind}*{Families.Fee}<{Families.TuitionOpen}))+SUMPRODUCT(({Families.TuitionOpen}>0)*(({Families.MonthsBehind}-1)*{Families.Fee}>={Families.TuitionOpen}))+SUMPRODUCT(({Families.TuitionOpen}<=0)*({Families.MonthsBehind}<>0))=0"
+      "label": "חודשים בפיגור, בדיקה חודש-חודש מול החיובים של כל ילד: החיובים מאז 'מאז מתי' מכסים את הפתוח, ומחודש אחד אחריו כבר לא",
+      "formula": "=SUMPRODUCT(({Families.Phone}<>\"\")*({Families.BehindOK}<>1))=0"
     },
     {
-      "label": "מאז מתי = החודש הנוכחי פחות חודשי הפיגור",
-      "formula": "=SUMPRODUCT(({Families.MonthsBehind}>0)*ABS(YEAR({Families.Since})*MonthsPerYear+MONTH({Families.Since})-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)+1-{Families.MonthsBehind})))+SUMPRODUCT(({Families.MonthsBehind}=0)*({Families.Since}<>0))=0"
+      "label": "החיובים לפי חודשים (עמודות העזר) = החיובים של הילדים ב-12 החודשים האחרונים",
+      "formula": "=ABS(SUM({Families.Cum1..Cum12})+SUM({Families.Cum1..Cum12})-SUMPRODUCT(({Kids.Name}<>\"\")*(COUNTIF({Families.Phone},{Kids.Phone})>0)*{Kids.Fee}*(({Kids.EM}-({Kids.SM}+({Kids.SM}<(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-MonthsPerYear+1)*((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-MonthsPerYear+1-{Kids.SM}))+1)*(({Kids.EM}-({Kids.SM}+({Kids.SM}<(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-MonthsPerYear+1)*((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-MonthsPerYear+1-{Kids.SM}))+1)>0))*((MonthsPerYear-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))+(MonthsPerYear-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))+({Kids.SM}+({Kids.SM}<(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-MonthsPerYear+1)*((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-MonthsPerYear+1-{Kids.SM}))+{Kids.EM})))<=0"
+    },
+    {
+      "label": "'מהשנה הקודמת' בדיוק אצל מי שהחוב שלו גדול מכל החיובים של השנה",
+      "formula": "=COUNTIF({Families.Since},\"מהשנה הקודמת\")=SUMPRODUCT(({Families.Phone}<>\"\")*({Families.TuitionOpen}>{Families.TuitionDue}))"
+    },
+    {
+      "label": "אין משפחה עם יותר ילדים ממה שמופיע בשמות ובהודעה (MaxNames)",
+      "formula": "=COUNTIF({Families.Kids},\">\"&MaxNames)=0"
+    },
+    {
+      "label": "דירוג היתרות: 1 עד מספר המשפחות עם יתרה, בלי כפילות",
+      "formula": "=SUM({Families.Rank})+SUM({Families.Rank})=COUNTIF({Families.Balance},\">0\")*(COUNTIF({Families.Balance},\">0\")+1)"
+    },
+    {
+      "label": "כל קישור וואטסאפ עד 255 תווים (ארוך יותר לא נפתח באקסל)",
+      "formula": "=SUMPRODUCT(--(LEN({Families.Url})>MaxLinkLen))=0"
+    },
+    {
+      "label": "'איך משלמים' עד 80 תווים",
+      "formula": "=LEN(PaymentText)<=MaxPayTextLen"
+    },
+    {
+      "label": "קישור לכל משפחה: הטלפון שלה בתוכו",
+      "formula": "=SUMPRODUCT(({Families.Phone}<>\"\")*ISERROR(SEARCH(REPLACE({Families.Phone},1,1,\"972\"),{Families.Url})))=0"
+    },
+    {
+      "label": "אין תשלום כפול (אותו תאריך, הורה וסכום) בלי הערה",
+      "formula": "=SUMPRODUCT(--({Payments.Dup}<>\"\"))=0"
+    },
+    {
+      "label": "מספור התשלומים בכל משפחה (לכרטיס) רציף",
+      "formula": "=SUM({Payments.FamSeq})+SUM({Payments.FamSeq})=SUMPRODUCT(({Payments.Date}<>\"\")*COUNTIF({Payments.Phone},{Payments.Phone}))+COUNT({Payments.Date})"
+    },
+    {
+      "label": "התאריך בחישוב = 'נכון לתאריך', ואם ריק: היום",
+      "formula": "=AsOf=IF(AsOfOverride=\"\",TODAY(),AsOfOverride)"
     },
     {
       "label": "לוח: פתוח לגבייה",
@@ -625,10 +917,11 @@
     }
   ],
   "howto": [
-    "1. כל תשלום שנכנס: שורה בלשונית 'תשלומים' (תאריך, טלפון ההורה מהרשימה, סכום). הוראת קבע: שורה אחת לכל חודש, אפשר להעתיק מראש.",
+    "1. כל תשלום שנכנס: שורה בלשונית 'תשלומים' (תאריך, ההורה מהרשימה, סכום). הוראת קבע: שורה אחת לכל חודש, אפשר להעתיק מראש.",
     "2. צ'ק שחזר: שורה עם סכום במינוס וסוג 'צ'ק חוזר'. צ'ק דחוי: התאריך שלו. הוא ייספר רק כשהתאריך מגיע.",
-    "3. תזכורת: בלשונית 'משפחות' לוחצים 'שליחה בוואטסאפ' בשורה של המשפחה. הודעה אחת לכל הילדים של המשפחה.",
-    "4. סוף שנה: לא מוחקים תשלומים. פותחים קובץ לשנה הבאה, והיתרה של כל משפחה עוברת לעמודה 'יתרה מהשנה הקודמת'.",
-    "5. זה מעקב, לא קבלה: קבלות וחשבוניות מוציאים בתוכנה שמורשית לכך."
+    "3. תזכורת: כאן למטה (10 היתרות הגדולות) או בלשונית 'משפחות', לוחצים על הקישור. הודעה אחת לכל הילדים של המשפחה, עם שכר לימוד ותוספות בנפרד.",
+    "4. ילד עזב: 'חודש אחרון' בלשונית 'ילדים', והחיוב נעצר. התאריך מתעדכן לבד (היום); ממלאים 'נכון לתאריך' בהגדרות רק כדי לראות תאריך אחר.",
+    "5. סוף שנה: לא מוחקים תשלומים. פותחים קובץ לשנה הבאה, והיתרה של כל משפחה עוברת לעמודה 'יתרה מהשנה הקודמת'.",
+    "6. זה מעקב, לא קבלה: קבלות וחשבוניות מוציאים בתוכנה שמורשית לכך."
   ]
 }

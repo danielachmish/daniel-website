@@ -47,7 +47,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 import xlsx_build as X
 
-TYPE_FMT = {"text": "@", "phone": "@", "date": "dd/mm/yyyy", "money": '₪#,##0;[Red]-₪#,##0;""',
+TYPE_FMT = {"text": "@", "phone": "@", "list": "@", "date": "dd/mm/yyyy", "money": '₪#,##0;[Red]-₪#,##0;""',
             "money2": '₪#,##0.00;[Red]-₪#,##0.00;""', "int": '#,##0;[Red]-#,##0;""', "num": '#,##0.00;[Red]-#,##0.00;""',
             "month": 'mm/yyyy;-0;""', "pct": '0.0#%'}
 FIRST = 4                      # first data row (title row 1, hint row 2, header row 3)
@@ -410,9 +410,10 @@ class Records:
                 for j, fd in enumerate(hist["fields"][:2]):
                     fmt = fd.get("format", "text")
                     cell = ws.cell(row=r, column=1 if j == 0 else 3,
-                                   value=f'=IF(COUNTIF({kr},{key})=0,{chr(34) * 2 if fmt == "text" else 0},'
-                                         f'{self.tr(fd["formula"])[1:]})')
-                    cell.number_format = "@" if fmt == "text" else X.FORMATS.get(fmt, TYPE_FMT.get(fmt, "General"))
+                                   value=f'=IF(COUNTIF({lst},$C$4)=0,{chr(34) * 2 if fmt == "text" else 0},'
+                                         f'IF(COUNTIF({kr},{key})=0,{chr(34) * 2 if fmt == "text" else 0},'
+                                         f'{self.tr(fd["formula"])[1:]}))')
+                    cell.number_format = "@" if fmt == "text" else TYPE_FMT.get(fmt, X.FORMATS.get(fmt, "General"))
                     cell.font = X.CALC_FONT
                 r += 1
             self.row_expr = None

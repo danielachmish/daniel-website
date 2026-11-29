@@ -620,6 +620,35 @@ def cell_num(c):
     return ns[0] if len(ns) == 1 else (ns[0] if ns and len(c) < 30 else None)
 
 
+VAT_EX = re.compile(r"לפני מע|לא כולל מע|ללא מע|בלי מע|\+\s?מע\"?מ|\+\s?מע״מ|פלוס מע|before vat|excl\.? vat|\+\s?vat", re.I)
+VAT_IN = re.compile(r"(?<!לא )כולל מע|incl\.? vat|including vat", re.I)
+
+
+def check_vat_basis(d, final):
+    """A comparison table (columns = options): every option's price on the same VAT basis. One column 'לפני מע"מ' and
+    another 'כולל מע"מ' (or unstated) compares unlike numbers, unless a VAT row converts them."""
+    for rows in d.tables:
+        if len(rows) < 2 or max(len(r) for r in rows) < 3:
+            continue
+        head = rows[0]
+        if any(VAT.search(r[0] or "") for r in rows[1:] if r):
+            continue                                 # a VAT row makes the columns like-for-like
+        basis = {}
+        for j in range(1, max(len(r) for r in rows)):
+            col = [r[j] for r in rows[1:] if j < len(r) and r[j]]
+            money = [c for c in col if any(n.cur for n in nums(c))]
+            if not money:
+                continue
+            txt = " ".join([head[j] if j < len(head) else ""] + col)
+            basis[j] = "ex" if VAT_EX.search(txt) else "in" if VAT_IN.search(txt) else "?"
+        kinds = set(basis.values())
+        if "ex" in kinds and len(kinds) > 1:
+            names = ", ".join(f"'{(head[j] if j < len(head) else j)}'={'לפני מע״מ' if b == 'ex' else 'כולל' if b == 'in' else 'לא כתוב'}"
+                              for j, b in basis.items())
+            log("FAIL" if final else "WARN", f"טבלת השוואה עם מחירים על בסיס מע״מ שונה ({names[:120]}): להשוות "
+                                              "באותו בסיס (הכל כולל מע״מ למי שאינו עוסק מורשה) או להוסיף שורת מע״מ")
+
+
 def check_tables(d, stats):
     for rows in d.tables:
         if len(rows) < 3:
@@ -716,7 +745,8 @@ PRICE_PERIOD = re.compile(r"(?:[₪$€]\s?\d|\d[\d,.]*\s?(?:₪|ש\"ח|אירו
                           re.I)
 PRODUCT = re.compile(r"\b[A-Z][A-Za-z0-9]{2,}\b|אפליקצי|תוכנ[הת]|שירות|מנוי|מסלול|חבילת|מלון|טיסה|השכרת", re.I)
 CHECK_MARK = re.compile(r"\[?לבדוק\b|\bto verify\b|\bTBC\b|\bverify\b", re.I)
-URL = re.compile(r"https?://\S+|www\.\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:gov\.il|co\.il|org\.il|ac\.il|muni\.il|gov|com|org|net|io)"
+URL = re.compile(r"https?://\S+|www\.\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:gov\.il|co\.il|org\.il|ac\.il|muni\.il|gov|com|org|net|io|"
+                 r"info|travel|eu|gr|it|fr|de|es|nl|pt|at|ch|be|cz|pl|cy|hr|hu|ro|bg|tr|uk|ie|dk|se|no|fi|jp|ca|au|il)\b"
                  r"(?:/\S*)?", re.I)
 SRC_PREFIX = re.compile(r"^\s*(?:\[\^?\d+\]:?\s*)?(?:מקור|מקורות|source|sources|ref|reference)\s*:", re.I)
 SRC_INLINE = re.compile(r"(?:מקור|source)\s*:\s*[^|]+", re.I)
@@ -997,6 +1027,40 @@ def check_weekdays(d, stats):
     stats["weekdays"] = checked
 
 
+# ---------------------------------------------------------------- delivery message claims vs the document
+SECONDARY = re.compile(r"tripadvisor|ferryhopper|booking\.com|kayak|expedia|skyscanner|google\.com|wikipedia|wikivoyage|"
+                       r"blogspot|wordpress|medium\.com|capterra|g2\.com|reddit|getyourguide|viator|rome2rio|"
+                       r"lonelyplanet|timeout|travel|blog", re.I)
+PRICE_LINE = re.compile(r"[₪$€]\s?\d|\d\s?(?:₪|ש\"ח|אירו|יורו|€)")
+CLAIM_ALL_OFFICIAL = re.compile(r"(?:כל|הכל|כולם)[^.\n]{0,30}(?:נבדק|נבדקו|אומת|אומתו)[^.\n]{0,30}(?:רשמי|רשמיים)|"
+                                r"all (?:prices|facts)[^.\n]{0,20}(?:checked|verified)[^.\n]{0,20}official", re.I)
+CLAIM_MARKED = re.compile(r"(?:ליד|על|בכל)[^.\n]{0,15}(?:מקור|מחיר)[^.\n]{0,15}משני[^.\n]{0,25}לבדוק|"
+                          r"secondary[^.\n]{0,30}(?:marked|say)[^.\n]{0,15}verify", re.I)
+UNSURE = re.compile(r"לבדוק|הערכה|תקרה|מקור משני|לא אומת|verify|estimate", re.I)
+
+
+def check_delivery_claims(d, delivery_path):
+    """What the delivery message promises about checking must be true of the document: "כל המחירים נבדקו באתרים
+    הרשמיים" is false when a price line cites a secondary site or is an estimate; "ליד כל מקור משני כתוב לבדוק" is
+    false when a price line citing a secondary site has no "לבדוק"."""
+    msg = open(delivery_path, encoding="utf-8", errors="replace").read()
+    rows = [t for _, t in d.lines if t and PRICE_LINE.search(t)]
+    sec = [t for t in rows if SECONDARY.search(" ".join(m.group(0) for m in URL.finditer(t)) + " " + t)]
+    bad = 0
+    if CLAIM_ALL_OFFICIAL.search(msg):
+        for t in sec + [t for t in rows if UNSURE.search(t) and t not in sec]:
+            bad += 1
+            log("FAIL", f"במסירה כתוב שהכל נבדק באתרים רשמיים, אבל: '{t.strip()[:70]}' (מקור משני / הערכה). לתקן את "
+                        "המשפט במסירה: מה נבדק ברשמי, מה הערכה ומה לבדוק")
+    if CLAIM_MARKED.search(msg):
+        for t in sec:
+            if not re.search(r"לבדוק|verify", t, re.I):
+                bad += 1
+                log("FAIL", f"במסירה כתוב שליד כל מקור משני כתוב 'לבדוק', אבל אין: '{t.strip()[:70]}'")
+    if not bad and (CLAIM_ALL_OFFICIAL.search(msg) or CLAIM_MARKED.search(msg)):
+        log("PASS", "מה שהמסירה אומרת על הבדיקה נכון במסמך")
+
+
 # ---------------------------------------------------------------- leftovers
 BRACKET = re.compile(r"\[(?!\^?\d{1,2}\])(?![ xX]\])([^\]\n]{1,60})\](?!\()")
 DOTS = re.compile(r"\[\s*(?:\.\.\.|…)\s*\]|\.\.\.\s*\]|\[\s*(?:\.\.\.|…)|\(\s*(?:\.\.\.|…)\s*\)")
@@ -1141,6 +1205,43 @@ def _cur(shown):
     return None
 
 
+UNIT_CLASS = [("money", re.compile(r"₪|ש\"ח|ש״ח|שקל|\$|€|אירו|יורו|דולר|USD|EUR|ILS|NIS|מחיר|עלות|price|cost", re.I)),
+              ("weight", re.compile(r"גרם|ק\"ג|קילו|\bg\b|\bkg\b|grams?", re.I)),
+              ("volume", re.compile(r"מ\"ל|ליטר|\bml\b|\bl\b|liters?", re.I)),
+              ("pct", re.compile(r"%|אחוז|percent", re.I)),
+              ("time", re.compile(r"דקות|שעות|ימים|חודשים|minutes|hours|days|months", re.I))]
+
+
+def unit_class(label, shown):
+    """The unit a labelled number is in: its value first ("₪3.50", "18%"), then the column / label part after " · "
+    (a table cell "קפה (18 גרם) · ₪ לכוס" is money: the header names the unit, the row label only describes it)."""
+    for txt in (str(shown), label.split(" · ")[-1], label):
+        for name, rx in UNIT_CLASS:
+            if rx.search(txt):
+                return name
+    return None
+
+
+def _abs_copy(n):
+    import copy
+    m = copy.copy(n)
+    m.v, m.lo, m.hi = abs(n.v), min(abs(n.lo), abs(n.hi)), max(abs(n.lo), abs(n.hi))
+    return m
+
+
+def _qualifiers(label):
+    """The parenthetical qualifiers of a label ("קפה (18 גרם)", "קפה לכוס (כפול)"): key_of drops them, so two
+    different items can share a key."""
+    return {re.sub(r"\s+", " ", q.strip()) for q in re.findall(r"\(([^)]*)\)", label) if "הנחה" not in q}
+
+
+def _same(a, b, Q):
+    """Same value; a deduction row (-0.20 in a waterfall) against the same positive amount elsewhere is the same."""
+    if Q.same_value(a, b):
+        return True
+    return (a.v < 0) != (b.v < 0) and Q.same_value(_abs_copy(a), _abs_copy(b))
+
+
 def check_cross(files, final=False):
     """The same label with different values in different files of one delivery (plan, deck, model): FAIL.
     Rounding to the digits shown is allowed ("8.6" vs 8.62), "כ-" allows 2%. Within one file a label with several
@@ -1171,9 +1272,14 @@ def check_cross(files, final=False):
                 A, B = by_file[fs[i]], by_file[fs[j]]
                 # אותו מחיר בשני מטבעות (19.95$ מול 66 ₪) הוא המרה, לא סתירה: משווים רק באותו מטבע
                 pairs = [(a, b) for a in A for b in B if not (_cur(a[1]) and _cur(b[1]) and _cur(a[1]) != _cur(b[1]))]
+                # different units (₪ per cup vs grams per cup) are different measures that share words, not a conflict
+                pairs = [(a, b) for a, b in pairs if not (unit_class(a[0], a[1]) and unit_class(b[0], b[1]) and
+                                                          unit_class(a[0], a[1]) != unit_class(b[0], b[1]))
+                         # "(18 גרם)" vs "(כפול)": two different items under the same words
+                         and not (_qualifiers(a[0]) and _qualifiers(b[0]) and not _qualifiers(a[0]) & _qualifiers(b[0]))]
                 if not pairs:
                     continue
-                if not any(Q.same_value(a[2], b[2]) for a, b in pairs):
+                if not any(_same(a[2], b[2], Q) for a, b in pairs):
                     bad += 1
                     log("FAIL", f"אותו מדד בערכים שונים בין הקבצים ('{A[0][0][:40]}'): "
                                 f"{os.path.basename(fs[i])}: {A[0][1][:20]} · {os.path.basename(fs[j])}: {B[0][1][:20]}. "
@@ -1201,6 +1307,8 @@ def main():
     ap.add_argument("--final", action="store_true", help="delivery: placeholders and unsourced facts FAIL")
     ap.add_argument("--max-age-months", type=int, default=24)
     ap.add_argument("--today", help="YYYY-MM-DD (tests)")
+    ap.add_argument("--delivery", help="the delivery message (delivery.md): its claims about checking are compared "
+                                       "with this document")
     a = ap.parse_args()
     today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
     if a.cross:
@@ -1238,6 +1346,9 @@ def main():
         log("PASS", f"{stats['checked']} חישובים נבדקו מחדש ומתיישבים" if stats["checked"]
             else "לא נמצאו חישובים לבדיקה (סכומים, ×, אחוזים, מע\"מ, טבלאות עם סה\"כ)")
     check_weekdays(d, stats)
+    check_vat_basis(d, a.final)
+    if a.delivery:
+        check_delivery_claims(d, a.delivery)
     check_sources(d, a.final, a.max_age_months, today, stats)
     check_leftovers(d, a.final)
     print(f"=== qa_facts: {a.file}  ({'final' if a.final else 'draft'}, {stats['checked']} calculations, "

@@ -491,7 +491,7 @@ def finalize(src, recalculated, dst):
     del wo
 
 
-def check_print(pdf):
+def check_print(pdf, starter=False):
     """The printed / PDF model must be readable: body text >= ~8pt on every page (fit-to-page A4 shrank a 12-month
     model to 4-6pt), and no page that is almost empty (a sliver of rows that spilled over)."""
     try:
@@ -522,7 +522,9 @@ def check_print(pdf):
           "at 75% across pages with repeated labels) or widen the paper / cut columns")
     else:
         P("printed body text is readable (>= 7.5pt on every page)")
-    if sliver:
+    if sliver and starter:
+        P(f"starter file: {len(sliver)} short page(s) are empty record sheets (header only) - expected until data is typed")
+    elif sliver:
         W(f"almost-empty page(s) in the PDF ({', '.join(sliver[:6])}): a few rows spilled over. Adjust the print "
           "area / scale before sending the PDF")
 
@@ -1006,8 +1008,8 @@ def main():
           + ", ".join(phone_bad[:6]) + ". Store phones as text")
     # every phone column is Text-formatted (@) on every sheet: a phone typed later into a General cell loses its 0
     phone_fmt = []
-    for ws in wf.worksheets:
-        for row in ws.iter_rows(min_row=1, max_row=6):
+    for ws in [wf[x] for x in sorted(record_sheets)]:
+        for row in ws.iter_rows(min_row=3, max_row=3):
             for h in row:
                 if isinstance(h.value, str) and re.search(r"טלפון|נייד|phone|mobile", h.value, re.I) and \
                         not h.value.startswith("=") and ws.max_row > h.row:
@@ -1128,7 +1130,7 @@ def main():
             subprocess.run(["pdftoppm", "-r", "70", "-png", str(pdf), str(out / "page")], capture_output=True)
             pages = sorted(out.glob("page-*.png"))
             P(f"rendered {len(pages)} page(s): {out}/page-*.png  <- OPEN AND LOOK (RTL, #### cut numbers, dashboard)")
-            check_print(pdf)
+            check_print(pdf, starter=bool(starter))
         else:
             W("could not render PDF/PNG pages (LibreOffice or pdftoppm missing)")
 
