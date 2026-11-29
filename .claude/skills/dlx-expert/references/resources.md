@@ -68,6 +68,7 @@ curl -s "https://api.openverse.org/v1/images/?q=warehouse&license_type=commercia
 | **אייקונים** | Lucide, Heroicons, Tabler Icons, Phosphor | MIT / ISC |
 | **איורים** | unDraw, Open Peeps, Humaaans (להשתמש במשורה, ורק בסגנון אחיד) | MIT / CC0 |
 | **מוקאפים** | בקוד (CSS 3D, מסגרות מכשיר ב-SVG) עדיף על מוקאפים מורדים | |
+| **זמני נסיעה ומסלולים** (טיול, משלוחים) | שרת ההדגמה של OSRM על נתוני OpenStreetMap: `https://router.project-osrm.org/route/v1/driving/<lon,lat>;<lon,lat>?overview=false` מחזיר זמן (שניות) ומרחק (מטרים). נבדק ועובד 11/2026. רק נסיעה ברכב, בלי פקקים ובלי תחבורה ציבורית: מוסיפים 20–30% ואומרים "הערכה לפי OpenStreetMap" | ODbL: קרדיט "© OpenStreetMap contributors, OSRM". מדיניות השימוש: שימוש מתון בלבד (כמה בקשות, לא אלפים), User-Agent אמיתי, בלי הבטחת זמינות (github.com/Project-OSRM/osrm-backend/wiki/Api-usage-policy, נקרא 11/2026). הליכה ותחבורה ציבורית: מפה בדפדפן, או הערכה מסומנת |
 
 אם הגלישה לאתר חסומה בסביבה, נותנים ללקוח **קישור מדויק + שם הקטע + הוראה איפה להחליף**, ומוסרים את התוצר
 עם מקום שמור. זה עדיף בהרבה על תחליף זול.
