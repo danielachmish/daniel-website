@@ -102,6 +102,14 @@ run "מצגת עם כותרות-נושא וקיר טקסט נכשלת"          
 run "אותו מדד בשני ערכים בין שקפים נכשל"           fail 'אותו מדד בערכים שונים' -- python3 "$HERE/qa_deck.py" "$W/bad_deck.pptx"
 run "מצגת עם כותרות-מסר וצעד הבא עוברת"            pass '' -- python3 "$HERE/qa_deck.py" "$W/good_deck.pptx"
 
+echo "== 3ב. עובדות: מנויים, מטבעות, רשימת חישובים"
+printf '# המלצה\nהמנוי של Fresha עולה 19.95$ לחודש.\n' >"$W/sub.md"
+printf '# א\n- Fresha לחודש: 19.95$\n' >"$W/cur1.md"; printf '# ב\n- Fresha לחודש: ₪66\n' >"$W/cur2.md"
+printf '# עלויות\n- הודעות: 100 × 0.5 = 50\n- אחסון: 12 × 15 = 180\n- סה"כ: 230\n' >"$W/calc.md"
+run "מחיר מנוי לתוכנה בלי מקור נכשל במסירה"        fail 'נתון חיצוני בלי מקור.*Fresha' -- python3 "$HERE/qa_facts.py" "$W/sub.md" --final
+run "אותו מחיר בדולר ובשקל אינו סתירה בין קבצים"   pass '' -- python3 "$HERE/qa_facts.py" "$W/cur1.md" "$W/cur2.md" --cross
+run "רשימת 'a × b = c' עם סה\"כ נסכמת לפי התוצאות"  pass '' -- python3 "$HERE/qa_facts.py" "$W/calc.md"
+
 echo "== 4. תמונות"
 mkdir -p "$W/img"
 python3 -c "from PIL import Image,ImageDraw;i=Image.new('RGB',(1000,700),'white');i.save('$W/img/a.png')"

@@ -266,6 +266,12 @@ def kv(line):
     ns = [n for n in nums(line) if n.start >= off]
     if not ns or len(line[off:ns[0].start].strip()) > 8 or is_year(ns[0]):
         return None
+    # 'label: a × b = c' — the item's value is the result after the last '=', not the first number
+    eq = line.rfind("=")
+    if eq > off and re.search(r"[×x*÷/+−-]", line[off:eq]):
+        after = [n for n in ns if n.start > eq]
+        if after:
+            return label, after[0]
     return label, ns[0]
 
 
@@ -657,10 +663,11 @@ EXTERNAL = re.compile(
     r"השוק|גודל שוק|שוק ה|בשוק|\bשוק\b|תעשיי|הענף|בענף|סקטור|למ\"ס|למ״ס|הלמ|סטטיסט|סקר|מחקר|דוח |דו\"ח|דו״ח|"
     r"נתוני (?!הלקוח|העסק|המכירות שלנו)|בממוצע|ממוצע|חציון|מהישראלים|ישראלים|אוכלוסי|משקי בית|משקי הבית|צרכנים|"
     r"עסקים בישראל|עסקים קטנים|עצמאים|מתחר|תחרות|רגולצי|\bחוק\b|החוק|תקנ|סעיף|רשות המסים|ביטוח לאומי|מס הכנסה|"
+    r"מנוי|מסלול (?:בסיס|חינמי|בתשלום|פרו|עסקי)|לחודש למשתמש|לכל משתמש|לכל עמדה|\bפלאן\b|תמחור של|מחירון|"
     r"תקרת|פטור|רישיון|ויזה|דרכון|כרטיס|דמי כניסה|כניסה:|אגרה|טיסה|טיסות|שכר מינימום|שכר ממוצע|"
     r"\bmarket\b|\bTAM\b|\bSAM\b|\bSOM\b|industry|sector|statistic|survey|\bstudy\b|research|report|average|median|"
     r"population|households|consumers|businesses|competitor|competition|regulation|\blaw\b|\btax\b|threshold|exempt|"
-    r"license|\bvisa\b|passport|ticket|admission|entry fee|\bflights?\b|CAGR|according to|minimum wage", re.I)
+    r"license|\bvisa\b|passport|ticket|admission|entry fee|\bflights?\b|CAGR|according to|minimum wage|subscription|per (?:user|seat|month)|pricing|\bplan\b", re.I)
 OWN = re.compile(r"לפי הלקוח|לפי נתוני הלקוח|מהלקוח|נתוני העסק|נתוני הלקוח|הנתונים שלנו|הנתונים שלך|\bהנחה\b|הנחת עבודה|"
                  r"הנחתי ש|הנחנו ש|שכתבתם|שכתבת\b|שמסרתם|שמסרת\b|שסיפרתם|שאמרתם|"
                  r"הנחות:|הערכה שלנו|הערכה:|דוגמת חישוב|להמחשה|\bיעד\b|יעדים|\bתחזית\b|מתוכנן|"
@@ -1003,6 +1010,15 @@ def labelled_json(path):
     return out
 
 
+def _cur(shown):
+    t = str(shown)
+    for sym, code in (("₪", "ILS"), ('ש"ח', "ILS"), ("ש״ח", "ILS"), ("שקל", "ILS"), ("$", "USD"), ("דולר", "USD"),
+                      ("USD", "USD"), ("€", "EUR"), ("יורו", "EUR"), ("EUR", "EUR")):
+        if sym in t:
+            return code
+    return None
+
+
 def check_cross(files):
     """The same label with different values in different files of one delivery (plan, deck, model): FAIL.
     Rounding to the digits shown is allowed ("8.6" vs 8.62), "כ-" allows 2%. Within one file a label with several
@@ -1029,7 +1045,11 @@ def check_cross(files):
         for i in range(len(fs)):
             for j in range(i + 1, len(fs)):
                 A, B = by_file[fs[i]], by_file[fs[j]]
-                if not any(Q.same_value(a[2], b[2]) for a in A for b in B):
+                # אותו מחיר בשני מטבעות (19.95$ מול 66 ₪) הוא המרה, לא סתירה: משווים רק באותו מטבע
+                pairs = [(a, b) for a in A for b in B if not (_cur(a[1]) and _cur(b[1]) and _cur(a[1]) != _cur(b[1]))]
+                if not pairs:
+                    continue
+                if not any(Q.same_value(a[2], b[2]) for a, b in pairs):
                     bad += 1
                     log("FAIL", f"אותו מדד בערכים שונים בין הקבצים ('{A[0][0][:40]}'): "
                                 f"{os.path.basename(fs[i])}: {A[0][1][:20]} · {os.path.basename(fs[j])}: {B[0][1][:20]}. "
