@@ -26,7 +26,9 @@ What it builds (example: templates/sheet-model/kindergarten-payments.json):
   * settings options: "formula" (a computed setting: locked, grey, e.g. AsOf = override or TODAY()); "maxlen" for
     text (data validation); "optional": true (may stay empty); "starter": the value in the starter file.
   * table "print_rows": N | "used" (the sample rows + "print_spare", default 10): the print area stops there, so a
-    printed / PDF record sheet does not run to the empty capacity rows.
+    printed / PDF record sheet does not run to the empty capacity rows. Readable by default: fit to the page width
+    only up to ~150 width units, else "print_scale" (75) across pages with columns A-B repeated; "print_fit_width",
+    "print_orientation", "print_last_col" (print only the key columns up to this one) override.
   * dashboard "top": {"title", "n", "rank": "Table.Col", "fields": [{"formula" with {Row}, "format"}], "link"} - the
     N biggest debtors (rank column 1..N), with a WhatsApp link per row; the name of the first failing check is shown
     next to the status line.
@@ -284,10 +286,24 @@ class Records:
         pr = t.get("print_rows")
         if pr:
             n_print = len(sample) + t.get("print_spare", 10) if pr == "used" else int(pr)
-            vis = max(j for j, c in enumerate(t["columns"], 1) if not c.get("hidden"))
+            cols_ = t["columns"]
+            if t.get("print_last_col"):          # print only the key columns (they come first by design)
+                vis = next(j for j, c in enumerate(cols_, 1) if c["name"] == t["print_last_col"])
+            else:
+                vis = max(j for j, c in enumerate(cols_, 1) if not c.get("hidden"))
             ws.print_area = f"A1:{get_column_letter(vis)}{min(last, FIRST + max(n_print, 1) - 1)}"
-            ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
-            ws.sheet_properties.pageSetUpPr.fitToPage = True
+            width_units = sum(c.get("width", 16) for c in cols_[:vis] if not c.get("hidden"))
+            # fit to the page width only while the text stays readable (~8pt): landscape A4 holds ~150 width units
+            # at 75%; a wider sheet prints at "print_scale" (default 75) across pages, header row repeated
+            fit = t.get("print_fit_width", width_units <= 150)
+            ws.page_setup.orientation = t.get("print_orientation", "landscape")
+            if fit:
+                ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+                ws.sheet_properties.pageSetUpPr.fitToPage = True
+            else:
+                ws.sheet_properties.pageSetUpPr.fitToPage = False
+                ws.page_setup.scale = t.get("print_scale", 75)
+                ws.print_title_cols = "A:B"
         ws.auto_filter.ref = f"A3:{get_column_letter(width)}{last}"
         ws.print_title_rows = "3:3"
         for hl in t.get("highlight", []):

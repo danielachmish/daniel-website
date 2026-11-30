@@ -408,6 +408,106 @@ run "גיליון רשומות: נוסחה אחת לכל עמודה נבדקת �
 run "גיליון בלי ערכים שמורים נכשל במסירה סופית (--final)" fail 'saved without a value' -- python3 "$HERE/qa_xlsx.py" "$W/kg.xlsx" "$W/kgq3" --no-render --mutate 0 --final
 run "--finalize כותב קובץ עם ערכים שמורים, ו---final עליו עובר" pass '' -- bash -c "python3 '$HERE/qa_xlsx.py' '$W/kg.xlsx' '$W/kgq4' --no-render --mutate 0 --finalize '$W/kg-final.xlsx' >/dev/null && python3 '$HERE/qa_xlsx.py' '$W/kg-final.xlsx' '$W/kgq5' --no-render --mutate 0 --final"
 
+echo "== סבב 2: מסלול, עובדות, גיליון רשומות"
+# 2. תוכן שגלש לבד לעמוד כמעט ריק במסלול (זנב טבלה / תוכנית ב) נכשל; הדוגמה עוברת
+python3 - "$ROOT" "$W" <<'E'
+import json, sys
+root, w = sys.argv[1], sys.argv[2]
+s = json.load(open(f"{root}/templates/documents/examples/itinerary.json"))
+s["days"][1]["items"] = [{"time": f"{8 + i // 2}:{'00' if i % 2 == 0 else '30'}", "text": "עצירה בסיור בעיר העתיקה, עם הליכה קצרה ומנוחה"} for i in range(18)]
+s["days"][1]["plan_b"] = ["חום כבד: עוברים למוזיאון האקרופוליס הממוזג.", "הכרטיס לשעה 8:00 לא ניתן להזזה."]
+json.dump(s, open(f"{w}/spill.json", "w"), ensure_ascii=False)
+s = json.load(open(f"{root}/templates/documents/examples/itinerary.json"))
+s["days"][0]["plan_b"] = "טיסה מתעכבת: את הטיול בפלאקה עושים ביום אחר."
+s["days"][1]["plan_b"] = "חום כבד: הגבעה עוברת ליום 7 בערב."
+json.dump(s, open(f"{w}/planb.json", "w"), ensure_ascii=False)
+E
+python3 "$HERE/doc_build.py" "$W/spill.json" "$W/spill.docx" >/dev/null 2>&1
+python3 "$HERE/doc_build.py" "$W/planb.json" "$W/planb.docx" >/dev/null 2>&1
+run "מסלול: תוכנית ב שגלשה לבד לעמוד כמעט ריק נכשלת" fail 'אינו פותח יום או פרק' -- python3 "$HERE/qa_text.py" "$W/spill.docx"
+run "מסלול: הדוגמה (תקציב ב, איפה לישון, מנוחה) עוברת בלי אזהרות" pass '' -- bash -c "python3 '$HERE/doc_build.py' '$ROOT/templates/documents/examples/itinerary.json' '$W/itx.docx' >/dev/null && python3 '$HERE/qa_text.py' '$W/itx.docx' | grep -q '0 FAIL, 0 WARN'"
+run "מסלול: תוכנית ב 'ביום אחר' / יום שלא קיים מתריעה" fail "ביום אחר.*בלי לומר|מפנה ליום 7" -- bash -c "python3 '$HERE/qa_text.py' '$W/planb.docx' | grep -E 'WARN' && false"
+
+# 3. --cross בלי אף תווית משותפת: אזהרה (ו-FAIL ב---final), לא PASS
+printf '# תוכנית\nהכנסה חודשית: ₪12,000\nלקוחות: 40\n' >"$W/c1.md"
+printf '{"רווח שנתי": 50000, "עלות הקמה": 87000}\n' >"$W/c2.json"
+run "--cross שלא השווה כלום נכשל ב---final ומראה את התוויות" fail 'לא הושווה כלום' -- python3 "$HERE/qa_facts.py" "$W/c1.md" "$W/c2.json" --cross --final
+
+# 4. תאריך לפני קישור שהטקסט שלו נראה כמו דומיין נספר
+printf '# טיול\n- כרטיס לאקרופוליס: €20 למבוגר, נבדק 11/2026, [tickets.hh.gr](https://tickets.hh.gr)\n\n## מקורות\n- tickets.hh.gr, נבדק 11/2026\n' >"$W/dom.md"
+run "תאריך לפני קישור-דומיין בשורה נספר כתאריך המקור" pass '' -- python3 "$HERE/qa_facts.py" "$W/dom.md" --final --today 2026-11-29
+
+# 5. כותרת 'מקורות' ריקה אינה פרק מקורות
+printf '# טיול\n- כרטיס כניסה לאקרופוליס: €20 למבוגר\n\n## מקורות\n' >"$W/emptysrc.md"
+run "כותרת 'מקורות' בלי אף מקור מתחתיה אינה נחשבת" fail 'כותרת .מקורות. בלי אף מקור' -- bash -c "python3 '$HERE/qa_facts.py' '$W/emptysrc.md' | grep -E 'WARN' && false"
+
+# 9. מילות מספר בחשבון ומחירי מוצרים בטבלה / בשורה עטופה
+printf '# זמן בחודש\nנשארים כ-22 תשלומים להקליד. 22 × חצי דקה\n= 12 דקות.\n' >"$W/half.md"
+printf '# עלות\n| | הקובץ | אפליקציה (למשל Twigsee) |\n|---|---|---|\n| שנה ראשונה | 0 ₪ | כ-29 אירו לחודש לגן קטן |\n\n- Morning, מסלול Basic, 29 ₪ לחודש לפני מע"מ\n' >"$W/prices.md"
+run "'22 × חצי דקה = 12 דקות' (שורה עטופה) נכשל" fail 'חישוב שגוי.*חצי דקה' -- python3 "$HERE/qa_facts.py" "$W/half.md"
+run "מחיר מוצר לחודש (שקל, אירו, בטבלה) בלי מקור נכשל במסירה" fail 'נתון חיצוני בלי מקור.*29 אירו' -- python3 "$HERE/qa_facts.py" "$W/prices.md" --final
+
+# 21. יום בשבוע שלא תואם את התאריך
+printf '# טיול, אוגוסט 2027\nיום שישי 12.8.2027: נחיתה.\nשבת 14.8: אקרופוליס.\n' >"$W/wd.md"
+run "'יום שישי 12.8.2027' (יום חמישי) נכשל" fail 'יום בשבוע לא תואם.*12.8.2027' -- python3 "$HERE/qa_facts.py" "$W/wd.md"
+
+# 10. קובץ התחלה ריק: רשימה נפתחת ריקה היא WARN, והקובץ עובר --final
+python3 "$HERE/xlsx_build.py" "$ROOT/templates/sheet-model/kindergarten-payments.json" "$W/kg-start.xlsx" --starter >/dev/null 2>&1
+run "גיליון רשומות: קובץ התחלה ריק עובר --final (בלי שורת דוגמה מזויפת)" pass '' -- python3 "$HERE/qa_xlsx.py" "$W/kg-start.xlsx" "$W/kgs" --no-render --mutate 0 --final --finalize "$W/kg-start-final.xlsx"
+
+# 11 + 17. קישור וואטסאפ מקודד % & # + " ושורה חדשה; סכום / תאריך שהודבקו כטקסט מעלים בדיקה
+python3 "$HERE/xlsx_build.py" "$ROOT/templates/sheet-model/kindergarten-payments.json" "$W/kg2.xlsx" >/dev/null 2>&1
+python3 - "$W" <<'E'
+import sys, openpyxl, datetime
+w = sys.argv[1]
+b = openpyxl.load_workbook(f"{w}/kg2.xlsx")
+s = b["הגדרות"]
+for r in range(4, 20):
+    if s.cell(row=r, column=1).value and "איך משלמים" in s.cell(row=r, column=1).value:
+        s.cell(row=r, column=3).value = 'ביט 100% & "מהר" #גן + תודה'
+b.save(f"{w}/kg_enc.xlsx")
+b = openpyxl.load_workbook(f"{w}/kg2.xlsx")
+b["תשלומים"]["C5"].value = "3600"                      # סכום שהודבק כטקסט
+b.save(f"{w}/kg_txt.xlsx")
+E
+cat >"$W/enc_check.py" <<'P'
+import sys, openpyxl
+ws = openpyxl.load_workbook(sys.argv[1], data_only=True)["משפחות"]
+col = next(c.column for c in ws[3] if c.value and "קישור" in str(c.value))
+urls = [ws.cell(row=r, column=col).value for r in range(4, 12) if ws.cell(row=r, column=col).value]
+t = urls[1].split("?text=")[1]
+ok = all(x in t for x in ("%25", "%26", "%22", "%23", "%2B")) and not any(x in t for x in '&#"+ ')
+print(t[:200]); sys.exit(0 if ok else 1)
+P
+python3 "$HERE/qa_xlsx.py" "$W/kg_enc.xlsx" "$W/kge" --no-render --mutate 0 >/dev/null 2>&1
+run "קישור וואטסאפ: % & # + \" ורווח מקודדים (בלי ENCODEURL)" pass '' -- python3 "$W/enc_check.py" "$W/kge/recalculated.xlsx"
+run "סכום שהודבק כטקסט בתשלומים נכשל בבדיקה של הקובץ" fail 'model check.*not TRUE.*טקסט' -- python3 "$HERE/qa_xlsx.py" "$W/kg_txt.xlsx" "$W/kgt" --no-render --mutate 0
+python3 - "$W" <<'E'
+import sys, openpyxl
+w = sys.argv[1]
+b = openpyxl.Workbook(); s = b.active; s.sheet_view.rightToLeft = True
+s["A1"] = "תזכורת"
+s["A2"] = '=HYPERLINK("https://wa.me/972501234567?text="&SUBSTITUTE("שלום, יתרה & #1: 100 ש""ח"," ","%20"),"שליחה")'
+b.save(f"{w}/raw_link.xlsx")
+E
+run "קישור וואטסאפ שמקודדים בו רק רווחים (& # \" גולמיים) נכשל" fail 'message not encoded' -- python3 "$HERE/qa_xlsx.py" "$W/raw_link.xlsx" "$W/rl" --no-render --mutate 0
+# 47. טווח בתוך מכפלה ("22 × 2–3 = 44–66") נבדק בשני הקצוות
+printf '# זמן\n- 22 תשלומים × 2–3 דקות = 44–70 דקות.\n' >"$W/rng.md"
+run "טווח במכפלה עם קצה שגוי נכשל" fail 'חישוב שגוי.*44–70' -- python3 "$HERE/qa_facts.py" "$W/rng.md"
+# 49. ילד שעזב: "מאז מתי" מהחודש הראשון שלא שולם, וחודשי פיגור נספרים רק עד החודש האחרון שחויב
+cat >"$W/left_check.py" <<'P'
+import sys, openpyxl
+ws = openpyxl.load_workbook(sys.argv[1], data_only=True)["משפחות"]
+h = {c.value: c.column for c in ws[3] if c.value}
+for r in range(4, 12):
+    if ws.cell(row=r, column=1).value == "0506666666":          # יוסי: הילד עזב אחרי אוקטובר, שולם ספטמבר בלבד
+        since, behind = ws.cell(row=r, column=h["מאז מתי"]).value, ws.cell(row=r, column=h["חודשים בפיגור"]).value
+        print(since, behind); sys.exit(0 if (since, behind) == ("10/2026", 1) else 1)
+sys.exit(1)
+P
+python3 "$HERE/qa_xlsx.py" "$W/kg2.xlsx" "$W/kgl" --no-render --mutate 0 >/dev/null 2>&1
+run "גיליון רשומות: ילד שעזב - מאז 10/2026, חודש פיגור אחד (לא ממשיכים לספור אחרי שעזב)" pass '' -- python3 "$W/left_check.py" "$W/kgl/recalculated.xlsx"
+
 echo "== 9. שער המסירה (delivery_gate)"
 mkdir -p "$W/gate"; echo v1 >"$W/gate/d.pdf"
 H=$(python3 "$HERE/delivery_gate.py" --hash "$W/gate/d.pdf" | python3 -c "import json,sys;print(json.load(sys.stdin)['d.pdf'])")

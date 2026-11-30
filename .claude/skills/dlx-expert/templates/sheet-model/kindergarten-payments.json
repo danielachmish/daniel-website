@@ -137,7 +137,7 @@
           "type": "formula",
           "format": "text",
           "width": 15,
-          "formula": "=IF({MonthsBehind}=0,\"\",IF(DATE(YEAR(AsOf),MONTH(AsOf)+1-{MonthsBehind},1)<DATE(YEAR(YearStart),MONTH(YearStart),1),\"מהשנה הקודמת\",TEXT(DATE(YEAR(AsOf),MONTH(AsOf)+1-{MonthsBehind},1),\"mm/yyyy\")))"
+          "formula": "=IF({Back}=0,\"\",IF(DATE(YEAR(AsOf),MONTH(AsOf)+1-{Back},1)<DATE(YEAR(YearStart),MONTH(YearStart),1),\"מהשנה הקודמת\",TEXT(DATE(YEAR(AsOf),MONTH(AsOf)+1-{Back},1),\"mm/yyyy\")))"
         },
         {
           "name": "MonthsBehind",
@@ -145,7 +145,7 @@
           "type": "formula",
           "format": "int",
           "width": 9,
-          "formula": "=IF({TuitionOpen}<=0,0,1+MIN((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+1,COUNTIF({Cum1}:{Cum12},\"<\"&{TuitionOpen})))"
+          "formula": "=IF({Back}=0,0,{Back}-((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-IF({LastCharged}=0,(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)),{LastCharged})))"
         },
         {
           "name": "Carry",
@@ -228,6 +228,24 @@
           "formula": "=\"https://wa.me/\"&REPLACE({Phone},1,1,\"972\")&\"?text=\"&SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(\"שלום \"&{Parent}&\", לגבי \"&{Names}&\": \"&IF({TuitionOpen}>0,\"שכר לימוד ₪\"&TEXT({TuitionOpen},\"#,##0\")&IF({Since}=\"\",\"\",IF({Since}=\"מהשנה הקודמת\",\" (כולל יתרה מהשנה הקודמת)\",\" (מאז \"&{Since}&\")\")),\"\")&IF(AND({TuitionOpen}>0,{ExtrasOpen}>0),\", \",\"\")&IF({ExtrasOpen}>0,\"תוספות ₪\"&TEXT({ExtrasOpen},\"#,##0\"),\"\")&\". סה\"\"כ ₪\"&TEXT({Balance},\"#,##0\")&\". \"&PaymentText,\"%\",\"%25\"),\"&\",\"%26\"),\"#\",\"%23\"),\"+\",\"%2B\"),\"\"\"\",\"%22\"),CHAR(LineFeed),\"%0A\"),\" \",\"%20\")"
         },
         {
+          "name": "Back",
+          "label": "חודשים אחורה מהיום עד 'מאז מתי'",
+          "type": "formula",
+          "format": "int",
+          "width": 8,
+          "hidden": true,
+          "formula": "=IF({TuitionOpen}<=0,0,1+MIN((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+1,COUNTIF({Cum1}:{Cum12},\"<\"&{TuitionOpen})))"
+        },
+        {
+          "name": "LastCharged",
+          "label": "החודש האחרון שחויב (מספר)",
+          "type": "formula",
+          "format": "int",
+          "width": 8,
+          "hidden": true,
+          "formula": "=SUMPRODUCT(MAX(({Kids.Phone}={Phone})*{Kids.EM}*({Kids.Months}>0)))"
+        },
+        {
           "name": "Rank",
           "label": "דירוג יתרה",
           "type": "formula",
@@ -243,7 +261,7 @@
           "format": "int",
           "width": 8,
           "hidden": true,
-          "formula": "=IF({TuitionOpen}<=0,--({MonthsBehind}=0),--AND((SUMPRODUCT(({Kids.Phone}={Phone})*{Kids.Fee}*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{MonthsBehind}+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{MonthsBehind}+1)-{Kids.SM}))+1)*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{MonthsBehind}+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{MonthsBehind}+1)-{Kids.SM}))+1)>0)))+(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{MonthsBehind}+1)<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*{Carry})>={TuitionOpen},(SUMPRODUCT(({Kids.Phone}={Phone})*{Kids.Fee}*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({MonthsBehind}-1)+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({MonthsBehind}-1)+1)-{Kids.SM}))+1)*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({MonthsBehind}-1)+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({MonthsBehind}-1)+1)-{Kids.SM}))+1)>0)))+(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({MonthsBehind}-1)+1)<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*{Carry})<{TuitionOpen}))"
+          "formula": "=IF({TuitionOpen}<=0,--({Back}=0),--AND((SUMPRODUCT(({Kids.Phone}={Phone})*{Kids.Fee}*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{Back}+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{Back}+1)-{Kids.SM}))+1)*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{Back}+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{Back}+1)-{Kids.SM}))+1)>0)))+(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-{Back}+1)<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*{Carry})>={TuitionOpen},(SUMPRODUCT(({Kids.Phone}={Phone})*{Kids.Fee}*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({Back}-1)+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({Back}-1)+1)-{Kids.SM}))+1)*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({Back}-1)+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({Back}-1)+1)-{Kids.SM}))+1)>0)))+(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-({Back}-1)+1)<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*{Carry})<{TuitionOpen}))"
         },
         {
           "name": "Cum",
@@ -863,6 +881,14 @@
     {
       "label": "החיובים לפי חודשים (עמודות העזר) = החיובים של הילדים ב-12 החודשים האחרונים",
       "formula": "=ABS(SUM({Families.Cum1..Cum12})+SUM({Families.Cum1..Cum12})-SUMPRODUCT(({Kids.Name}<>\"\")*(COUNTIF({Families.Phone},{Kids.Phone})>0)*{Kids.Fee}*(({Kids.EM}-({Kids.SM}+({Kids.SM}<(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-MonthsPerYear+1)*((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-MonthsPerYear+1-{Kids.SM}))+1)*(({Kids.EM}-({Kids.SM}+({Kids.SM}<(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-MonthsPerYear+1)*((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-MonthsPerYear+1-{Kids.SM}))+1)>0))*((MonthsPerYear-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))+(MonthsPerYear-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))+({Kids.SM}+({Kids.SM}<(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-MonthsPerYear+1)*((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-MonthsPerYear+1-{Kids.SM}))+{Kids.EM})))<=0"
+    },
+    {
+      "label": "החודש האחרון שחויב: יש ילד שחויב בו, ואין ילד שחויב אחריו",
+      "formula": "=SUMPRODUCT(({Families.Phone}<>\"\")*(COUNTIFS({Kids.Phone},{Families.Phone},{Kids.EM},\">\"&{Families.LastCharged},{Kids.Months},\">0\")>0))+SUMPRODUCT(({Families.LastCharged}>0)*(COUNTIFS({Kids.Phone},{Families.Phone},{Kids.EM},{Families.LastCharged},{Kids.Months},\">0\")=0))=0"
+    },
+    {
+      "label": "חודשים בפיגור נספרים עד החודש האחרון שחויב (ילד שעזב: לא ממשיכים לספור אחרי שעזב)",
+      "formula": "=SUMPRODUCT(({Families.Phone}<>\"\")*ABS({Families.MonthsBehind}-({Families.Back}>0)*({Families.Back}-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+{Families.LastCharged}+({Families.LastCharged}=0)*(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))))=0"
     },
     {
       "label": "'מהשנה הקודמת' בדיוק אצל מי שהחוב שלו גדול מכל החיובים של השנה",

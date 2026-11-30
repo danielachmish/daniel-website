@@ -464,6 +464,15 @@ def check_equations(line, stats):
             res = ns[j + 1]
             eqsym = EQ.match(line[ns[j].end:ns[j + 1].start]).group("eq")
             if any(t.range for t in terms) or res.range:
+                # a range through × / + ("22 × 2–3 דקות = 44–66 דקות"): the low ends give the low end, the high ends
+                # the high end (monotone for positive numbers); − and ÷ flip ends, so they are skipped
+                if all(o_ in "*+" for o_ in ops) and all(t.lo >= 0 for t in terms) and not any(t.pct for t in terms):
+                    for end, rv in (("lo", res.lo), ("hi", res.hi)):
+                        r = type("R", (), {})()
+                        r.v, r.half, r.raw = rv, res.tol(), res.raw
+                        _eval_check(orig, [getattr(t, end) for t in terms], ops, [t.half for t in terms], r, stats,
+                                    approx=eqsym in ("≈", "~=") or res.approx or any(t.approx for t in terms))
+                    stats["checked"] -= 1                     # one statement, checked at both ends
                 i = j + 2
                 continue
             # "A + p%" is ambiguous (p% of A?): skip
@@ -1349,6 +1358,10 @@ def main():
             check_ranges(t)
     check_tables(d, stats)
     nf_arith = sum(1 for l, _ in results if l == "FAIL") - nf0
+    looks = [t for _, t in d.lines if t and re.search(r"\d", t) and re.search(r"[×=≈]|\sכפול\s", words_to_digits(t))]
+    if looks and not stats["checked"]:
+        log("WARN", f"{len(looks)} שורות עם × או = ואף חישוב לא נקרא (ניסוח שהבודק לא מבין, לבדוק ביד או לנסח "
+                    f"'a × b = c'): '{looks[0].strip()[:70]}'")
     if not nf_arith:
         log("PASS", f"{stats['checked']} חישובים נבדקו מחדש ומתיישבים" if stats["checked"]
             else "לא נמצאו חישובים לבדיקה (סכומים, ×, אחוזים, מע\"מ, טבלאות עם סה\"כ)")
