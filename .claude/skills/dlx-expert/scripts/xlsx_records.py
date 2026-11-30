@@ -23,6 +23,10 @@ What it builds (example: templates/sheet-model/kindergarten-payments.json):
     skips text silently: the dashboard would be wrong without a sign), and "every phone starts with 0, digits only".
   * column options: "hidden": true (helper columns, not printed); "repeat": N expands one column into N columns
     Name1..NameN ("label k"), the same formula in each; COLUMN()-COLUMN({Name1})+1 inside it is k.
+  * phone column option "digits": a setting name (e.g. PhoneDigits = 10) or a number: the cell validation AND the
+    builder's check require exactly that many digits (default without it: 9-10, landlines allowed).
+  * print: the dashboard and the card print on one portrait page, settings and lists one page wide (their used rows
+    only), record sheets up to "print_rows" - an empty starter file prints a handful of pages, not a stack of blank ones.
   * settings options: "formula" (a computed setting: locked, grey, e.g. AsOf = override or TODAY()); "maxlen" for
     text (data validation); "optional": true (may stay empty); "starter": the value in the starter file.
   * table "print_rows": N | "used" (the sample rows + "print_spare", default 10): the print area stops there, so a
@@ -115,6 +119,14 @@ class Records:
         ws.page_setup.paperSize = ws.PAPERSIZE_A4
         return ws
 
+    @staticmethod
+    def fit_page(ws, portrait=False, one_page=False):
+        """A short page (dashboard, card, settings, lists): one page wide (and one page tall), so a printed / PDF
+        file has no near-empty overflow pages."""
+        ws.page_setup.orientation = "portrait" if portrait else "landscape"
+        ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, (1 if one_page else 0)
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+
     def input_cell(self, c, fmt):
         c.fill, c.font, c.border = X.INPUT_FILL, X.INPUT_FONT, X.BOX
         c.number_format = fmt
@@ -127,9 +139,12 @@ class Records:
                                 errorTitle="ערך לא מהרשימה", error="בוחרים מהרשימה (אפשר להוסיף ערך בלשונית הרשימות)")
         elif typ == "phone":
             first = cells[0].split(":")[0]
+            dg = item.get("digits")          # a setting name (PhoneDigits = 10) or a number: exactly that many digits
+            ln = f"LEN({first})={dg}" if dg else f"LEN({first})>=9,LEN({first})<=10"
             dv = DataValidation(type="custom", allow_blank=True, showErrorMessage=True, errorTitle="מספר טלפון",
-                                formula1=f'AND(LEFT({first},1)="0",LEN({first})>=9,LEN({first})<=10,ISNUMBER(-{first}))',
-                                error="9–10 ספרות, מתחיל ב-0 (נייד: 05...), בלי מקפים ורווחים. נשמר כטקסט כדי שה-0 יישאר")
+                                formula1=f'AND(LEFT({first},1)="0",{ln},ISNUMBER(-{first}))',
+                                error=("10 ספרות, מתחיל ב-0 (נייד: 05...)" if dg else "9–10 ספרות, מתחיל ב-0 (נייד: 05...)")
+                                + ", בלי מקפים ורווחים. נשמר כטקסט כדי שה-0 יישאר")
         elif typ == "date":
             dv = DataValidation(type="date", operator="greaterThan", formula1="36526", allow_blank=True,
                                 showErrorMessage=True, errorTitle="תאריך", error="תאריך (למשל 01/09/2026)")
@@ -166,6 +181,9 @@ class Records:
             ws.add_data_validation(dv)
             dv.add(f"{L}{FIRST}:{L}{FIRST + cap - 1}")
             self.name(n, f"{X.qs(ws.title)}!${L}${FIRST}:${L}${FIRST + len(vals) - 1}")
+        longest = max(len(v) for v in lists.values())
+        ws.print_area = f"A1:{get_column_letter(len(lists))}{FIRST + longest - 1}"    # the values, not the spare rows
+        self.fit_page(ws, portrait=True)
         self.ws_lists = ws
 
     def build_settings(self):
@@ -203,6 +221,8 @@ class Records:
                 ws.cell(row=r, column=4, value=it["note"]).font = X.NOTE_FONT
             self.name(it["name"], f"{X.qs(ws.title)}!$C${r}")
             r += 1
+        ws.print_area = f"A1:D{r - 1}"
+        self.fit_page(ws)
         if any(it.get("formula") for it in self.spec.get("settings", [])):
             ws.protection.sheet = True       # a computed setting is locked; the inputs stay unlocked (yellow)
         self.ws_settings = ws
@@ -279,8 +299,11 @@ class Records:
                                                        "(טקסט לא נספר בסכומים)",
                                               "formula": f"=SUMPRODUCT(--ISTEXT({rng}))=0"})
                 if typ == "phone":
-                    self.checks_extra.append({"label": f"כל טלפון ב-{t['sheet']} מתחיל ב-0 ויש בו רק ספרות",
-                                              "formula": f'=SUMPRODUCT(({rng}<>"")*((LEFT({rng},1)<>"0")+ISERROR(-{rng})))=0'})
+                    dg = c.get("digits")      # the same rule as the cell validation (a pasted value skips validation)
+                    self.checks_extra.append({"label": f"כל טלפון ב-{t['sheet']} מתחיל ב-0 ויש בו רק ספרות"
+                                                       + (" (בדיוק כמו בהגדרות: נייד = 10 ספרות)" if dg else ""),
+                                              "formula": f'=SUMPRODUCT(({rng}<>"")*((LEFT({rng},1)<>"0")+ISERROR(-{rng})'
+                                                         + (f'+(LEN({rng})<>{dg})' if dg else "") + '))=0'})
         width = len(t["columns"])
         ws.freeze_panes = ws.cell(row=FIRST, column=t.get("freeze_cols", 1) + 1)
         pr = t.get("print_rows")
@@ -384,6 +407,8 @@ class Records:
             ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=3)
             ws.row_dimensions[r].height = 15 * (1 + len(line) // 70)
             r += 1
+        ws.print_area = f"A1:C{r - 1}"
+        self.fit_page(ws, portrait=True, one_page=True)
         ws.protection.sheet = True
         self.ws_dash = ws
 
@@ -433,6 +458,8 @@ class Records:
                     cell.font = X.CALC_FONT
                 r += 1
             self.row_expr = None
+        ws.print_area = f"A1:C{r - 1}"
+        self.fit_page(ws, portrait=True, one_page=True)
         ws.protection.sheet = True
 
     def build_checks(self):
