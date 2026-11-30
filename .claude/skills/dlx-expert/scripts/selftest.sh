@@ -508,6 +508,82 @@ P
 python3 "$HERE/qa_xlsx.py" "$W/kg2.xlsx" "$W/kgl" --no-render --mutate 0 >/dev/null 2>&1
 run "גיליון רשומות: ילד שעזב - מאז 10/2026, חודש פיגור אחד (לא ממשיכים לספור אחרי שעזב)" pass '' -- python3 "$W/left_check.py" "$W/kgl/recalculated.xlsx"
 
+echo "== 11. גן: תרחישים קבועים (צ'קים, אחים, ילד שעזב)"
+# 50. גן: תרחישים עם תוצאה צפויה קבועה (צ'קים לכל השנה וצ'ק שחזר, צ'ק שמכסה חודש שחויב, אחים, ילד שעזב, כפול, טלפון)
+python3 "$HERE/xlsx_build.py" "$ROOT/templates/sheet-model/kindergarten-payments.json" "$W/kgsc.xlsx" --starter >/dev/null 2>&1
+python3 - "$W" <<'E'
+import sys, datetime as dt, openpyxl
+w = sys.argv[1]; D = dt.datetime
+def months(n, day):                          # ספטמבר 2026 והלאה
+    return [D(2026 + (8 + m) // 12, (8 + m) % 12 + 1, day) for m in range(n)]
+def make(name, fams, kids, pays):
+    b = openpyxl.load_workbook(f"{w}/kgsc.xlsx")
+    b["הגדרות"]["C4"] = D(2026, 11, 30)                                     # נכון לתאריך
+    for i, (ph, nm) in enumerate(fams):
+        b["משפחות"].cell(4 + i, 1, ph); b["משפחות"].cell(4 + i, 2, nm)
+    for i, row in enumerate(kids):                                         # שם, הורה, קבוצה, סכום, התחלה, חודש אחרון
+        for j, v in enumerate(row):
+            if v is not None: b["ילדים"].cell(4 + i, 1 + j, v)
+    for i, row in enumerate(pays):                                         # תאריך, הורה, סכום, סוג, אמצעי, הערה
+        for j, v in enumerate(row):
+            if v is not None: b["תשלומים"].cell(4 + i, 1 + j, v)
+    b.save(f"{w}/sc_{name}.xlsx")
+L = "רוני לוי · 0547654321"; F = [("0547654321", "רוני לוי")]
+make("cheques", F, [("אורי", L, None, 2500, D(2026, 9, 1), None)],
+     [(d, L, 2500, "שכר לימוד", "צ'ק", None) for d in months(12, 10)] + [(D(2026, 11, 15), L, -2500, "צ'ק חוזר", "צ'ק", None)])
+make("cover", F, [("אורי", L, None, 1800, D(2026, 9, 1), None)],
+     [(D(2026, 9, 2), L, 1800, "שכר לימוד", "ביט", None), (D(2026, 10, 2), L, 1800, "שכר לימוד", "ביט", None),
+      (D(2026, 12, 15), L, 3600, "שכר לימוד", "צ'ק", "נובמבר ודצמבר")])
+make("siblings", F, [(n, L, None, 1500, D(2026, 9, 1), None) for n in ("נועה", "איתי", "תמר", "יואב", "שירה", "ליאור")],
+     [(D(2026, 9, 1), L, 9000, "שכר לימוד", "העברה", None), (D(2026, 10, 1), L, 9000, "שכר לימוד", "העברה", None)])
+make("left", F, [("אורי", L, None, 2000, D(2026, 9, 1), None), ("מאיה", L, None, 1500, D(2026, 9, 1), D(2026, 10, 1))],
+     [(D(2026, 9, 3), L, 3500, "שכר לימוד", "העברה", None), (D(2026, 10, 3), L, 3500, "שכר לימוד", "העברה", None),
+      (D(2026, 12, 10), L, 4000, "שכר לימוד", "צ'ק", "נובמבר ודצמבר")] +
+     [(d, L, 2000, "שכר לימוד", "צ'ק", None) for d in months(12, 10)[4:]])
+make("dup", F, [("אורי", L, None, 1800, D(2026, 9, 1), None)],
+     [(D(2026, 9, 3), L, 1800, "שכר לימוד", "ביט", None), (D(2026, 9, 8), L, 1800, "שכר לימוד", "העברה", None)])
+make("nine", [("054765432", "רוני לוי")], [], [])
+E
+cat >"$W/kgsc.py" <<'P'
+import sys, urllib.parse, openpyxl
+fn, sc = sys.argv[1], sys.argv[2]
+wb = openpyxl.load_workbook(fn, data_only=True)
+f = wb["משפחות"]; h = {str(c.value).split(" (")[0]: c.column for c in f[3] if c.value}
+g = lambda k: f.cell(4, h[k]).value
+url = urllib.parse.unquote(str(g("קישור")).split("?text=")[-1])
+top = [str(wb["לוח"].cell(r, 3).value or "") for r in range(5, 30)]
+status = str(wb["לוח"]["C3"].value)
+dup = [r for r in range(4, 30) if wb["תשלומים"].cell(r, 8).value]
+got = dict(balance=g('סה"כ לתשלום'), remind=g("לתזכורת עכשיו"), covered=g("מזה מכוסה בצ'ק דחוי"),
+           since=g("מאז מתי"), behind=g("חודשים בפיגור"), names=g("שמות הילדים"), ok=status.startswith("✔"), dup=dup)
+want = {"cheques": dict(balance=2500, remind=2500, covered=0, since="11/2026", behind=1, ok=True, dup=[]),
+        "cover": dict(balance=1800, remind=0, covered=1800, ok=True),
+        "siblings": dict(balance=9000, remind=9000, names="נועה, איתי, תמר, יואב, שירה ועוד 1", ok=True),
+        "left": dict(balance=2000, remind=0, covered=2000, since="11/2026", behind=1, ok=True),
+        "dup": dict(ok=False, dup=[4, 5]),
+        "nine": dict(ok=False)}[sc]
+bad = {k: (got[k], v) for k, v in want.items() if got[k] != v}
+if sc in ("cheques", "siblings"):              # הסכום ברשימה = הסכום בהודעה, והקישור נפתח באקסל
+    amt = f"₪{want['remind']:,}"
+    if not any(t.startswith(amt) for t in top) or f"סה\"כ {amt}." not in url or len(str(g("קישור"))) > 255:
+        bad["list/message"] = (top[:12], url)
+if sc == "cover" and (any(t.startswith("₪") for t in top) or g("תזכורת")):
+    bad["no reminder"] = (top[:12], g("תזכורת"))
+if sc == "nine":
+    w2 = openpyxl.load_workbook(fn)
+    dv = [d.formula1 for d in w2["משפחות"].data_validations.dataValidation if "LEN" in str(d.formula1)]
+    if not dv or "PhoneDigits" not in dv[0] or ">=" in dv[0]:
+        bad["validation"] = dv
+print(sc, got); print("BAD" if bad else "OK", bad); sys.exit(1 if bad else 0)
+P
+for s in cheques cover siblings left dup nine; do python3 "$HERE/qa_xlsx.py" "$W/sc_$s.xlsx" "$W/q_sc_$s" --no-render --mutate 0 >/dev/null 2>&1; done
+run "גן: צ'קים לכל השנה וצ'ק שחזר - חוב ₪2,500 לתזכורת, ברשימה ובהודעה" pass '' -- python3 "$W/kgsc.py" "$W/q_sc_cheques/recalculated.xlsx" cheques
+run "גן: צ'ק דחוי שמכסה גם חודש שחויב - יורד מהתזכורת" pass '' -- python3 "$W/kgsc.py" "$W/q_sc_cover/recalculated.xlsx" cover
+run "גן: אחים - 6 ילדים: 5 שמות ו'ועוד 1', הקישור עד 255" pass '' -- python3 "$W/kgsc.py" "$W/q_sc_siblings/recalculated.xlsx" siblings
+run "גן: ילד שעזב וצ'ק לנובמבר+דצמבר - לא מחייבים את מי שעזב קדימה" pass '' -- python3 "$W/kgsc.py" "$W/q_sc_left/recalculated.xlsx" left
+run "גן: אותו הורה ואותו סכום בהפרש 5 ימים - 'כפול?' ו-✖" pass '' -- python3 "$W/kgsc.py" "$W/q_sc_dup/recalculated.xlsx" dup
+run "גן: טלפון של 9 ספרות - ✖, והאימות בתא דורש 10" pass '' -- python3 "$W/kgsc.py" "$W/q_sc_nine/recalculated.xlsx" nine
+
 echo "== 9. שער המסירה (delivery_gate)"
 mkdir -p "$W/gate"; echo v1 >"$W/gate/d.pdf"
 H=$(python3 "$HERE/delivery_gate.py" --hash "$W/gate/d.pdf" | python3 -c "import json,sys;print(json.load(sys.stdin)['d.pdf'])")
