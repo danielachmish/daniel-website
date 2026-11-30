@@ -67,6 +67,23 @@
       "max": 10
     },
     {
+      "name": "PhoneDigits",
+      "label": "ספרות בטלפון נייד (קבוע)",
+      "value": 10,
+      "format": "int",
+      "min": 10,
+      "max": 10
+    },
+    {
+      "name": "DupDays",
+      "label": "תשלום 'כפול?': אותו הורה ואותו סכום בהפרש של עד (ימים)",
+      "value": 7,
+      "format": "int",
+      "min": 0,
+      "max": 31,
+      "note": "0 = רק באותו יום. שני תשלומים זהים בתוך כמה ימים הם בדרך כלל אותו תשלום שהוקלד פעמיים"
+    },
+    {
       "name": "PaymentText",
       "label": "איך משלמים (נכנס להודעה, עד 80 תווים)",
       "value": "אפשר לשלם בביט לגננת",
@@ -106,8 +123,9 @@
       "columns": [
         {
           "name": "Phone",
-          "label": "טלפון הורה",
+          "label": "טלפון הורה (10 ספרות)",
           "type": "phone",
+          "digits": "PhoneDigits",
           "width": 13
         },
         {
@@ -125,11 +143,19 @@
           "formula": "={TuitionOpen}+{ExtrasOpen}"
         },
         {
+          "name": "ToRemind",
+          "label": "לתזכורת עכשיו (אחרי צ'ק דחוי שמכסה חוב)",
+          "type": "formula",
+          "format": "money",
+          "width": 12,
+          "formula": "={Balance}-{Covered}"
+        },
+        {
           "name": "Remind",
           "label": "תזכורת",
           "type": "link",
           "width": 16,
-          "formula": "=IF({Balance}<=0,\"\",HYPERLINK({Url},\"שליחה בוואטסאפ\"))"
+          "formula": "=IF({ToRemind}<=0,\"\",HYPERLINK({Url},\"שליחה בוואטסאפ\"))"
         },
         {
           "name": "Since",
@@ -168,6 +194,14 @@
           "format": "money",
           "width": 12,
           "formula": "={Carry}+{TuitionDue}-{PaidTuition}"
+        },
+        {
+          "name": "Covered",
+          "label": "מזה מכוסה בצ'ק דחוי (מעבר לחודשים שעד התאריך שלו)",
+          "type": "formula",
+          "format": "money",
+          "width": 13,
+          "formula": "=MAX(0,MIN({TuitionOpen},{Balance},MAX({Ahead1}:{Ahead12})))"
         },
         {
           "name": "Kids",
@@ -225,7 +259,7 @@
           "format": "text",
           "width": 30,
           "hidden": true,
-          "formula": "=\"https://wa.me/\"&REPLACE({Phone},1,1,\"972\")&\"?text=\"&SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(\"שלום \"&{Parent}&\", לגבי \"&{Names}&\": \"&IF({TuitionOpen}>0,\"שכר לימוד ₪\"&TEXT({TuitionOpen},\"#,##0\")&IF({Since}=\"\",\"\",IF({Since}=\"מהשנה הקודמת\",\" (כולל יתרה מהשנה הקודמת)\",\" (מאז \"&{Since}&\")\")),\"\")&IF(AND({TuitionOpen}>0,{ExtrasOpen}>0),\", \",\"\")&IF({ExtrasOpen}>0,\"תוספות ₪\"&TEXT({ExtrasOpen},\"#,##0\"),\"\")&\". סה\"\"כ ₪\"&TEXT({Balance},\"#,##0\")&\". \"&PaymentText,\"%\",\"%25\"),\"&\",\"%26\"),\"#\",\"%23\"),\"+\",\"%2B\"),\"\"\"\",\"%22\"),CHAR(LineFeed),\"%0A\"),\" \",\"%20\")"
+          "formula": "=\"https://wa.me/\"&REPLACE({Phone},1,1,\"972\")&\"?text=\"&SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(\"שלום \"&{Parent}&\", לגבי \"&{Names}&\": \"&IF({TuitionOpen}>0,\"שכר לימוד ₪\"&TEXT({TuitionOpen},\"#,##0\")&IF({Since}=\"\",\"\",IF({Since}=\"מהשנה הקודמת\",\" (כולל יתרה מהשנה הקודמת)\",\" (מאז \"&{Since}&\")\")),\"\")&IF(AND({TuitionOpen}>0,{ExtrasOpen}>0),\", \",\"\")&IF({ExtrasOpen}>0,\"תוספות ₪\"&TEXT({ExtrasOpen},\"#,##0\"),\"\")&\". \"&IF({Covered}>0,\"אחרי צ'ק דחוי ₪\"&TEXT({Covered},\"#,##0\")&\" שכבר התקבל, נשאר ₪\",\"סה\"\"כ ₪\")&TEXT({ToRemind},\"#,##0\")&\". \"&PaymentText,\"%\",\"%25\"),\"&\",\"%26\"),\"#\",\"%23\"),\"+\",\"%2B\"),\"\"\"\",\"%22\"),CHAR(LineFeed),\"%0A\"),\" \",\"%20\")"
         },
         {
           "name": "Back",
@@ -252,7 +286,7 @@
           "format": "int",
           "width": 8,
           "hidden": true,
-          "formula": "=IF({Balance}<=0,0,COUNTIF({Families.Balance},\">\"&{Balance})+COUNTIF({Balance:upto},{Balance}))"
+          "formula": "=IF({ToRemind}<=0,0,COUNTIF({Families.ToRemind},\">\"&{ToRemind})+COUNTIF({ToRemind:upto},{ToRemind}))"
         },
         {
           "name": "BehindOK",
@@ -272,6 +306,16 @@
           "hidden": true,
           "repeat": 12,
           "formula": "=SUMPRODUCT(({Kids.Phone}={Phone})*{Kids.Fee}*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(COLUMN()-COLUMN({Cum1})+1)+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(COLUMN()-COLUMN({Cum1})+1)+1)-{Kids.SM}))+1)*(({Kids.EM}-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(COLUMN()-COLUMN({Cum1})+1)+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))-(COLUMN()-COLUMN({Cum1})+1)+1)-{Kids.SM}))+1)>0)))"
+        },
+        {
+          "name": "Ahead",
+          "label": "צ'קים דחויים פחות החיובים עד סוף חודש (מהיום +)",
+          "type": "formula",
+          "format": "money",
+          "width": 8,
+          "hidden": true,
+          "repeat": 12,
+          "formula": "=SUMIFS({Payments.Amount},{Payments.Phone},{Phone},{Payments.Date},\">\"&AsOf,{Payments.Date},\"<\"&MIN(DATE(YEAR(AsOf),MONTH(AsOf)+(COLUMN()-COLUMN({Ahead1})+1)+1,1),DATE(YEAR(YearStart),MONTH(YearStart)+MonthsPerYear,1)),{Payments.Type},\"<>תוספת\")-SUMPRODUCT(({Kids.Phone}={Phone})*{Kids.Fee}*((((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))-((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))>((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+(COLUMN()-COLUMN({Ahead1})+1)))*((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))-((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+(COLUMN()-COLUMN({Ahead1})+1))))-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+1)-{Kids.SM}))+1)*((((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))-((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))>((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+(COLUMN()-COLUMN({Ahead1})+1)))*((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))-((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+(COLUMN()-COLUMN({Ahead1})+1))))-({Kids.SM}+({Kids.SM}<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+1)-{Kids.SM}))+1)>0)))"
         }
       ],
       "highlight": [
@@ -551,7 +595,7 @@
       "rows": 200,
       "key_col": "Date",
       "print_rows": "used",
-      "hint": "שורה לכל תשלום. צ'ק חוזר או החזר: סכום במינוס. צ'ק דחוי: התאריך שלו, ונספר רק כשמגיע. סינון: החצים בכותרת",
+      "hint": "שורה לכל תשלום. צ'ק חוזר או החזר: סכום במינוס. צ'ק דחוי: התאריך שלו, ונספר רק כשמגיע. כתום = אותו הורה ואותו סכום בהפרש של כמה ימים (בהגדרות). סינון: החצים בכותרת",
       "columns": [
         {
           "name": "Date",
@@ -608,7 +652,7 @@
           "type": "formula",
           "format": "text",
           "width": 8,
-          "formula": "=IF(AND(COUNTIFS({Payments.Date},{Date},{Payments.Phone},{Phone},{Payments.Amount},{Amount})>1,{Note}=\"\"),\"כפול?\",\"\")"
+          "formula": "=IF(AND(COUNTIFS({Payments.Phone},{Phone},{Payments.Amount},{Amount},{Payments.Date},\">=\"&({Date}-DupDays),{Payments.Date},\"<=\"&({Date}+DupDays))>1,{Note}=\"\"),\"כפול?\",\"\")"
         },
         {
           "name": "FamSeq",
@@ -693,6 +737,14 @@
           "צ'ק אוקטובר חזר"
         ],
         [
+          "2026-12-15",
+          "אבי כהן · 0522222222",
+          5400,
+          "שכר לימוד",
+          "צ'ק",
+          "צ'ק דחוי: אוקטובר, נובמבר ודצמבר"
+        ],
+        [
           "2026-10-02",
           "מאיה פרץ · 0543333333",
           1800,
@@ -741,6 +793,11 @@
         "formula": "=SUM({Families.Balance})"
       },
       {
+        "label": "לתזכורת עכשיו (אחרי צ'קים דחויים שמכסים חוב)",
+        "name": "Kpi_Remind",
+        "formula": "=SUMIF({Families.ToRemind},\">0\")"
+      },
+      {
         "label": "משפחות עם יתרה",
         "name": "Kpi_Debtors",
         "formula": "=COUNTIF({Families.Balance},\">0\")",
@@ -764,7 +821,7 @@
       }
     ],
     "top": {
-      "title": "10 היתרות הגדולות (לחיצה = הודעה מוכנה)",
+      "title": "10 הגדולים לתזכורת (לחיצה = הודעה מוכנה)",
       "n": 10,
       "rank": "Families.Rank",
       "fields": [
@@ -772,7 +829,7 @@
           "formula": "=INDEX({Families.Parent},{Row})&IF(INDEX({Families.Since},{Row})=\"\",\"\",IF(INDEX({Families.Since},{Row})=\"מהשנה הקודמת\",\" · מהשנה הקודמת\",\" · מאז \"&INDEX({Families.Since},{Row})))"
         },
         {
-          "formula": "=HYPERLINK(INDEX({Families.Url},{Row}),\"₪\"&TEXT(INDEX({Families.Balance},{Row}),\"#,##0\")&\" · שליחה\")",
+          "formula": "=HYPERLINK(INDEX({Families.Url},{Row}),\"₪\"&TEXT(INDEX({Families.ToRemind},{Row}),\"#,##0\")&\" · שליחה\")",
           "link": true
         }
       ]
@@ -800,6 +857,10 @@
         "formula": "=INDEX({Families.Balance},MATCH({Sel},{Families.Pick},0))"
       },
       {
+        "label": "לתזכורת עכשיו",
+        "formula": "=INDEX({Families.ToRemind},MATCH({Sel},{Families.Pick},0))"
+      },
+      {
         "label": "מזה שכר לימוד",
         "formula": "=INDEX({Families.TuitionOpen},MATCH({Sel},{Families.Pick},0))"
       },
@@ -811,6 +872,10 @@
       {
         "label": "מזה תוספות",
         "formula": "=INDEX({Families.ExtrasOpen},MATCH({Sel},{Families.Pick},0))"
+      },
+      {
+        "label": "מזה מכוסה בצ'ק דחוי",
+        "formula": "=INDEX({Families.Covered},MATCH({Sel},{Families.Pick},0))"
       },
       {
         "label": "צ'קים דחויים (עוד לא נספרו)",
@@ -895,12 +960,28 @@
       "formula": "=COUNTIF({Families.Since},\"מהשנה הקודמת\")=SUMPRODUCT(({Families.Phone}<>\"\")*({Families.TuitionOpen}>{Families.TuitionDue}))"
     },
     {
-      "label": "אין משפחה עם יותר ילדים ממה שמופיע בשמות ובהודעה (MaxNames)",
-      "formula": "=COUNTIF({Families.Kids},\">\"&MaxNames)=0"
+      "label": "שמות הילדים: עד MaxNames שמות, ומעבר לזה 'ועוד N' (N = שאר הילדים)",
+      "formula": "=SUMPRODUCT(({Families.Kids}>0)*ABS(LEN({Families.Names})-LEN(SUBSTITUTE({Families.Names},\", \",\",\"))+1-({Families.Kids}-({Families.Kids}>MaxNames)*({Families.Kids}-MaxNames))))+SUMPRODUCT(({Families.Kids}>MaxNames)*(SUBSTITUTE({Families.Names},\" ועוד \"&({Families.Kids}-MaxNames),\"\")&\" ועוד \"&({Families.Kids}-MaxNames)<>{Families.Names}))+SUMPRODUCT(({Families.Kids}<=MaxNames)*ISNUMBER(SEARCH(\"ועוד\",{Families.Names})))=0"
     },
     {
       "label": "דירוג היתרות: 1 עד מספר המשפחות עם יתרה, בלי כפילות",
-      "formula": "=SUM({Families.Rank})+SUM({Families.Rank})=COUNTIF({Families.Balance},\">0\")*(COUNTIF({Families.Balance},\">0\")+1)"
+      "formula": "=SUM({Families.Rank})+SUM({Families.Rank})=COUNTIF({Families.ToRemind},\">0\")*(COUNTIF({Families.ToRemind},\">0\")+1)"
+    },
+    {
+      "label": "צ'קים דחויים: החישוב לכל חודש קדימה (עמודות העזר) = כל צ'ק בכל חלון שהוא בתוכו, פחות החיובים העתידיים מהתאריכים",
+      "formula": "=ABS(SUM({Families.Ahead1..Ahead12})+SUM({Families.Ahead1..Ahead12})-(SUMPRODUCT(({Payments.Date}>AsOf)*({Payments.Date}<DATE(YEAR(YearStart),MONTH(YearStart)+MonthsPerYear,1))*({Payments.Type}<>\"תוספת\")*(COUNTIF({Families.Phone},{Payments.Phone})>0)*{Payments.Amount}*((MonthsPerYear+1-((YEAR({Payments.Date})*MonthsPerYear+MONTH({Payments.Date})-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))+((YEAR({Payments.Date})*MonthsPerYear+MONTH({Payments.Date})-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))<1)*(1-(YEAR({Payments.Date})*MonthsPerYear+MONTH({Payments.Date})-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))))))*((MonthsPerYear+1-((YEAR({Payments.Date})*MonthsPerYear+MONTH({Payments.Date})-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))+((YEAR({Payments.Date})*MonthsPerYear+MONTH({Payments.Date})-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))<1)*(1-(YEAR({Payments.Date})*MonthsPerYear+MONTH({Payments.Date})-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))))))>0)))+SUMPRODUCT(({Payments.Date}>AsOf)*({Payments.Date}<DATE(YEAR(YearStart),MONTH(YearStart)+MonthsPerYear,1))*({Payments.Type}<>\"תוספת\")*(COUNTIF({Families.Phone},{Payments.Phone})>0)*{Payments.Amount}*((MonthsPerYear+1-((YEAR({Payments.Date})*MonthsPerYear+MONTH({Payments.Date})-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))+((YEAR({Payments.Date})*MonthsPerYear+MONTH({Payments.Date})-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))<1)*(1-(YEAR({Payments.Date})*MonthsPerYear+MONTH({Payments.Date})-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))))))*((MonthsPerYear+1-((YEAR({Payments.Date})*MonthsPerYear+MONTH({Payments.Date})-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))+((YEAR({Payments.Date})*MonthsPerYear+MONTH({Payments.Date})-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))<1)*(1-(YEAR({Payments.Date})*MonthsPerYear+MONTH({Payments.Date})-(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))))))>0)))-SUMPRODUCT(({Kids.Name}<>\"\")*(COUNTIF({Families.Phone},{Kids.Phone})>0)*{Kids.Fee}*((((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))-((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))>((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+MonthsPerYear))*((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))-((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+MonthsPerYear)))-(((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))+((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))-(YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))))+(((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))+((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))-(YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))))<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+1)-((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))+((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))-(YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))))))+1)*((((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))-((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))>((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+MonthsPerYear))*((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))-((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+MonthsPerYear)))-(((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))+((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))-(YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))))+(((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))+((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))-(YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))))<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+1)-((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))+((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))-(YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))))))+1)>0))*((MonthsPerYear+1+(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))+(MonthsPerYear+1+(YEAR(AsOf)*MonthsPerYear+MONTH(AsOf)))-(((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))+((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))-(YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))))+(((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))+((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))-(YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))))<((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+1))*(((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+1)-((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))+((YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))<(YEAR(YearStart)*MonthsPerYear+MONTH(YearStart)))*((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))-(YEAR({Kids.Start})*MonthsPerYear+MONTH({Kids.Start}))))))-((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))-((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))>((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+MonthsPerYear))*((((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-({Kids.Last}<>\"\")*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)>(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last})))*(((YEAR(YearStart)*MonthsPerYear+MONTH(YearStart))+MonthsPerYear-1)-(YEAR({Kids.Last})*MonthsPerYear+MONTH({Kids.Last}))))-((YEAR(AsOf)*MonthsPerYear+MONTH(AsOf))+MonthsPerYear)))))))<=0"
+    },
+    {
+      "label": "צ'ק דחוי מכסה מהחוב רק את מה שנשאר אחרי החודשים שעד התאריך שלו, ולא יותר מהחוב",
+      "formula": "=SUMPRODUCT(({Families.Ahead1..Ahead12}>{Families.Covered})*({Families.Covered}<(({Families.TuitionOpen}-({Families.TuitionOpen}>{Families.Balance})*({Families.TuitionOpen}-{Families.Balance}))*(({Families.TuitionOpen}-({Families.TuitionOpen}>{Families.Balance})*({Families.TuitionOpen}-{Families.Balance}))>0))))+SUMPRODUCT(({Families.Covered}>(({Families.TuitionOpen}-({Families.TuitionOpen}>{Families.Balance})*({Families.TuitionOpen}-{Families.Balance}))*(({Families.TuitionOpen}-({Families.TuitionOpen}>{Families.Balance})*({Families.TuitionOpen}-{Families.Balance}))>0)))+({Families.Covered}<0))+SUMPRODUCT(({Families.Covered}>0)*({Families.Ahead1}<{Families.Covered})*({Families.Ahead2}<{Families.Covered})*({Families.Ahead3}<{Families.Covered})*({Families.Ahead4}<{Families.Covered})*({Families.Ahead5}<{Families.Covered})*({Families.Ahead6}<{Families.Covered})*({Families.Ahead7}<{Families.Covered})*({Families.Ahead8}<{Families.Covered})*({Families.Ahead9}<{Families.Covered})*({Families.Ahead10}<{Families.Covered})*({Families.Ahead11}<{Families.Covered})*({Families.Ahead12}<{Families.Covered}))=0"
+    },
+    {
+      "label": "לתזכורת = סה\"כ לתשלום פחות מה שמכוסה בצ'ק דחוי, בכל משפחה",
+      "formula": "=SUMPRODUCT(ABS({Families.ToRemind}-{Families.Balance}+{Families.Covered}))=0"
+    },
+    {
+      "label": "אין משפחה עם חוב ו'לתזכורת' במינוס (צ'קים לחודשים הבאים לא מוחקים חוב)",
+      "formula": "=SUMPRODUCT(({Families.Balance}>0)*({Families.ToRemind}<0))=0"
     },
     {
       "label": "כל קישור וואטסאפ עד 255 תווים (ארוך יותר לא נפתח באקסל)",
@@ -915,7 +996,7 @@
       "formula": "=SUMPRODUCT(({Families.Phone}<>\"\")*ISERROR(SEARCH(REPLACE({Families.Phone},1,1,\"972\"),{Families.Url})))=0"
     },
     {
-      "label": "אין תשלום כפול (אותו תאריך, הורה וסכום) בלי הערה",
+      "label": "אין תשלום כפול (אותו הורה ואותו סכום, בהפרש של עד DupDays ימים) בלי הערה",
       "formula": "=SUMPRODUCT(--({Payments.Dup}<>\"\"))=0"
     },
     {
@@ -929,6 +1010,10 @@
     {
       "label": "לוח: פתוח לגבייה",
       "formula": "=ABS(Kpi_Open-SUMPRODUCT({Families.Balance}))<=0"
+    },
+    {
+      "label": "לוח: לתזכורת עכשיו",
+      "formula": "=ABS(Kpi_Remind-SUMPRODUCT(({Families.ToRemind}>0)*{Families.ToRemind}))<=0"
     },
     {
       "label": "לוח: משפחות עם יתרה",
@@ -945,8 +1030,8 @@
   ],
   "howto": [
     "1. כל תשלום שנכנס: שורה בלשונית 'תשלומים' (תאריך, ההורה מהרשימה, סכום). הוראת קבע: שורה אחת לכל חודש, אפשר להעתיק מראש.",
-    "2. צ'ק שחזר: שורה עם סכום במינוס וסוג 'צ'ק חוזר'. צ'ק דחוי: התאריך שלו. הוא ייספר רק כשהתאריך מגיע.",
-    "3. תזכורת: כאן למטה (10 היתרות הגדולות) או בלשונית 'משפחות', לוחצים על הקישור. הודעה אחת לכל הילדים של המשפחה, עם שכר לימוד ותוספות בנפרד.",
+    "2. צ'ק שחזר: שורה עם סכום במינוס וסוג 'צ'ק חוזר'. צ'ק דחוי: התאריך שלו. הוא נספר בתאריך שלו, ומוריד מ'לתזכורת' רק את מה שנשאר בו אחרי החודשים שעד התאריך שלו (צ'קים לכל השנה לא מכסים צ'ק שחזר).",
+    "3. תזכורת: כאן למטה (10 הגדולים לתזכורת) או בלשונית 'משפחות', לוחצים על הקישור. הודעה אחת לכל הילדים של המשפחה, עם שכר לימוד ותוספות בנפרד.",
     "4. ילד עזב: 'חודש אחרון' בלשונית 'ילדים', והחיוב נעצר. התאריך מתעדכן לבד (היום); ממלאים 'נכון לתאריך' בהגדרות רק כדי לראות תאריך אחר.",
     "5. סוף שנה: לא מוחקים תשלומים. פותחים קובץ לשנה הבאה, והיתרה של כל משפחה עוברת לעמודה 'יתרה מהשנה הקודמת'.",
     "6. זה מעקב, לא קבלה: קבלות וחשבוניות מוציאים בתוכנה שמורשית לכך."
