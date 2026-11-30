@@ -41,12 +41,21 @@ for f in $(find "$ROOT/scripts" -name '*.mjs' -o -name '*.js' | grep -v node_mod
 for p in $(grep -oE '`(references|scripts|templates|examples)/[^`* ]+`' "$ROOT/SKILL.md" | tr -d '`' | sort -u); do
   [ -e "$ROOT/$p" ] || { say BROKEN "SKILL.md מפנה ל-$p שלא קיים"; bad=1; }; done
 for r in $(grep -oE '`[a-z-]+\.md`' "$ROOT/SKILL.md" | tr -d '`' | sort -u); do
-  [ -e "$ROOT/references/$r" ] || [ -e "$ROOT/$r" ] || find "$ROOT" -name "$r" | grep -q . || [[ "$r" =~ ^(brand|plan|production-plan|CREDITS)\.md$ ]] || { say BROKEN "SKILL.md מזכיר $r שלא קיים"; bad=1; }; done
+  [ -e "$ROOT/references/$r" ] || [ -e "$ROOT/$r" ] || find "$ROOT" -name "$r" | grep -q . || [[ "$r" =~ ^(brand|plan|production-plan|CREDITS|delivery|setup-guide|critic)\.md$ ]] || { say BROKEN "SKILL.md מזכיר $r שלא קיים"; bad=1; }; done
 [ $bad = 0 ] && { say OK "תחביר והפניות"; ok=$((ok+1)); } || broken=$((broken+1))
 # allowed-tools בלי Bash = כל סקריפט בדיקה דורש אישור ידני
 grep -qE '^allowed-tools:.*Bash.*Agent' "$ROOT/SKILL.md" && { say OK "Bash ו-Agent ב-allowed-tools"; ok=$((ok+1)); } || { say BROKEN "allowed-tools בלי Bash ו-Agent (הבדיקות והמבקר ידרשו אישור ידני)"; broken=$((broken+1)); }
 # כל בודק בטבלת התחומים של SKILL.md קיים, וכל qa_* בתיקייה מופיע בטבלה
 for q in $(ls "$HERE" | grep -E '^qa_.*\.(py|sh|mjs)$'); do grep -q "$q" "$ROOT/SKILL.md" || { say BROKEN "$q לא מופיע ב-SKILL.md (אף אחד לא יריץ אותו)"; broken=$((broken+1)); }; done
+
+echo "== 0. זיכרון מחקר (knowledge/)"
+kbad=0
+for f in "$ROOT"/knowledge/*.md; do
+  [ "$(basename "$f")" = README.md ] && continue
+  grep -q '| מקור |' "$f" && grep -q '| נבדק |' "$f" || { say BROKEN "$(basename "$f"): חסרות עמודות מקור / נבדק"; kbad=1; }
+  grep -qE '0[5][0-9]-?[0-9]{7}|@[a-z]+\.(com|co\.il)' "$f" && { say BROKEN "$(basename "$f"): נראה כמו פרט אישי (טלפון / מייל)"; kbad=1; }
+done
+[ $kbad = 0 ] && { say OK "זיכרון מחקר: מקור ותאריך לכל עובדה, בלי פרטים אישיים"; ok=$((ok+1)); } || broken=$((broken+1))
 
 echo "== 2. קופי"
 printf '```copy meta.primary v=A\nהכי טוב בישראל! תוצאות מובטחות 100%%. מחיר [לאשר].\n```\n' >"$W/bad.md"
