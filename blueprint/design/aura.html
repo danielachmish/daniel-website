@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aura</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500&family=Frank+Ruhl+Libre:wght@300;400&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0B0B0C;--tx:#F4EFE6;--mu:#A39E96;--dim:#8A857E;--ln:rgba(244,239,230,.12);--amber:#FFB067;--teal:#5FD3C4;--coral:#FF7A70}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--tx);font-family:'Rubik',sans-serif;font-weight:300;overflow:hidden}
+.scr{width:390px;height:844px;position:relative;overflow:hidden;display:none}
+.scr.on{display:block}
+.serif{font-family:'Frank Ruhl Libre',serif;font-weight:300}
+.mu{color:var(--mu)} .dim{color:var(--dim)}
+.top{position:absolute;top:44px;right:28px;left:28px;display:flex;justify-content:space-between;align-items:center;font-size:15px;z-index:5}
+.top .av{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#3a3733,#1a1918);display:flex;align-items:center;justify-content:center;font-size:14px}
+.orb{position:absolute;border-radius:50%;filter:blur(40px)}
+.o-amber{background:conic-gradient(from 20deg,#FF9F43,#FF5E62,#FFB86B,#FF9F43)}
+.o-teal{background:conic-gradient(from 20deg,#2EC4B6,#4E9BFF,#7AE1C9,#2EC4B6)}
+.o-coral{background:conic-gradient(from 20deg,#FF5E62,#C2185B,#FF8A65,#FF5E62)}
+.ring{position:absolute;z-index:3}
+.ring circle{fill:none;stroke-width:2}
+.nav{position:absolute;bottom:0;right:0;left:0;height:84px;display:flex;justify-content:space-around;align-items:flex-start;padding-top:14px;font-size:13px;color:var(--dim);border-top:1px solid var(--ln);background:rgba(11,11,12,.85);backdrop-filter:blur(10px);z-index:6}
+.nav span{display:flex;flex-direction:column;align-items:center;gap:6px}
+.nav i{width:6px;height:6px;border-radius:50%;background:transparent}
+.nav .act{color:var(--tx)} .nav .act i{background:var(--tx)}
+.pillbtn{height:56px;border-radius:28px;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:400}
+.pillbtn.solid{background:var(--tx);color:var(--bg)}
+.pillbtn.ghost{border:1px solid rgba(244,239,230,.35)}
+
+/* home */
+.h-center{position:absolute;left:0;right:0;text-align:center;z-index:4}
+.h-big{font-size:104px;line-height:1}
+.h-msg{position:absolute;right:28px;left:28px;font-size:22px;line-height:1.35;z-index:4}
+.chips{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+.chip{padding:8px 14px;border-radius:999px;border:1px solid var(--ln);font-size:14px;font-weight:400}
+
+/* day */
+.day-h{position:absolute;top:96px;right:28px;left:28px;z-index:4}
+.day-h h1{font-size:40px;line-height:1.1}
+.tl{position:absolute;top:200px;right:28px;left:28px;bottom:84px}
+.slot{display:flex;gap:16px;padding:14px 0;border-top:1px solid var(--ln);align-items:baseline;font-size:16px;position:relative}
+.slot .t{width:52px;font-variant-numeric:tabular-nums;color:var(--mu);font-weight:400}
+.slot .w{flex:1}
+.slot .w small{display:block;color:var(--dim);font-size:14px;margin-top:2px}
+.slot .st{font-size:13px;font-weight:400}
+.slot.now{border-top-color:transparent}
+.slot.now::before{content:"";position:absolute;right:-28px;left:-28px;top:-1px;height:2px;background:linear-gradient(90deg,transparent,var(--amber),transparent)}
+.slot.free .w{color:var(--dim)}
+.dotc{display:inline-block;width:7px;height:7px;border-radius:50%;margin-inline-end:6px;vertical-align:middle}
+
+/* next */
+.nx-orb{width:420px;height:420px;left:-15px;top:120px;opacity:.55}
+.nx{position:absolute;top:150px;right:28px;left:28px;z-index:4}
+.nx .t{font-size:96px;line-height:1}
+.nx .n{font-size:30px;margin-top:10px;font-weight:300}
+.nx .meta{margin-top:16px;font-size:16px;line-height:1.7}
+.nx .note{margin-top:22px;padding-top:16px;border-top:1px solid var(--ln);font-size:15px;line-height:1.6}
+
+/* chat */
+.ch-h{position:absolute;top:96px;right:28px;left:28px;z-index:4}
+.ch-h h1{font-size:30px}
+.ch-h .tag{display:inline-block;margin-top:8px;font-size:13px;padding:4px 10px;border-radius:999px;border:1px solid rgba(95,211,196,.5);color:var(--teal);font-weight:400}
+.msgs{position:absolute;top:200px;right:24px;left:24px;display:flex;flex-direction:column;gap:10px;font-size:16px;font-weight:400}
+.m{max-width:80%;padding:11px 15px;border-radius:20px;line-height:1.4}
+.m.c{align-self:flex-start;background:#1C1B1A;border-bottom-left-radius:6px}
+.m.b{align-self:flex-end;background:#26323A;border-bottom-right-radius:6px}
+.m small{display:block;font-size:12px;color:var(--dim);margin-top:4px}
+.sl{display:flex;gap:8px;align-self:flex-end}
+.sl span{padding:9px 14px;border-radius:14px;border:1px solid rgba(244,239,230,.3);font-size:15px}
+.sl span.pk{background:var(--tx);color:var(--bg)}
+.sys{align-self:center;font-size:13px;color:var(--teal);padding:6px 0}
+.take{position:absolute;bottom:104px;right:24px;left:24px}
+
+/* booking (client) */
+#booking{background:#0E0D0C}
+.bk-orb{width:420px;height:420px;right:-200px;top:-230px;opacity:.55}
+.bk{position:absolute;top:70px;right:28px;left:28px;z-index:4}
+.bk h1{font-size:40px;line-height:1.05}
+.bk .sub{margin-top:8px;font-size:15px}
+.bk h2{font-size:15px;font-weight:400;color:var(--mu);margin:30px 0 10px}
+.svc{display:flex;justify-content:space-between;padding:15px 0;border-top:1px solid var(--ln);font-size:17px;font-weight:300}
+.svc.sel{color:var(--tx)} .svc.sel b{color:var(--amber)}
+.svc b{font-weight:400}
+.days{display:flex;gap:8px;margin-top:4px}
+.days span{flex:1;text-align:center;padding:10px 0;border-radius:16px;border:1px solid var(--ln);font-size:14px;line-height:1.3}
+.days span.sel{background:var(--tx);color:var(--bg)}
+.times{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+.times span{text-align:center;padding:10px 0;border-radius:14px;border:1px solid var(--ln);font-size:15px}
+.times span.sel{border-color:var(--amber);color:var(--amber)}
+.bk-cta{position:absolute;bottom:34px;right:28px;left:28px}
+
+/* brand sheet */
+#brand{width:1200px;height:660px;display:none}
+#brand.on{display:block}
+#brand .orbB{width:480px;height:480px;right:-140px;top:-200px;opacity:.35}
+.bs{position:absolute;inset:0;padding:64px 72px;display:grid;grid-template-columns:1.1fr 1fr;gap:56px;z-index:3}
+.wm{font-family:'Frank Ruhl Libre',serif;font-weight:300;font-size:120px;line-height:1;display:flex;align-items:center;gap:22px}
+.wm .dot{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#FFD8A8,#FF9F43 45%,#FF5E62 80%);box-shadow:0 0 40px 10px rgba(255,140,80,.45)}
+.tagline{font-size:22px;margin-top:18px;color:var(--mu)}
+.icons{display:flex;gap:28px;margin-top:56px;align-items:flex-end}
+.ic{width:120px;height:120px;border-radius:28px;background:#0B0B0C;border:1px solid rgba(244,239,230,.15);position:relative;overflow:hidden}
+.ic .g{position:absolute;width:90px;height:90px;border-radius:50%;left:15px;top:15px;filter:blur(14px)}
+.ic .r{position:absolute;inset:26px;border-radius:50%;border:2px solid rgba(244,239,230,.85)}
+.ic.s{width:60px;height:60px;border-radius:14px}.ic.s .g{width:44px;height:44px;left:8px;top:8px;filter:blur(7px)}.ic.s .r{inset:13px;border-width:1.5px}
+.ic.xs{width:32px;height:32px;border-radius:8px}.ic.xs .g{width:24px;height:24px;left:4px;top:4px;filter:blur(4px)}.ic.xs .r{inset:7px;border-width:1px}
+.lbl{font-size:13px;color:var(--dim);margin-top:8px;text-align:center}
+.col h3{font-size:14px;font-weight:400;color:var(--mu);margin-bottom:14px;letter-spacing:.5px}
+.sw{display:flex;gap:12px;margin-bottom:34px}
+.sw div{flex:1}
+.sw .c{height:64px;border-radius:16px;border:1px solid rgba(244,239,230,.12)}
+.sw .h{font-size:13px;margin-top:8px;color:var(--mu);direction:ltr;text-align:right}
+.sw .n{font-size:14px;margin-top:2px}
+.states{display:flex;gap:14px;margin-bottom:34px}
+.states>div{flex:1;height:96px;border-radius:20px;position:relative;overflow:hidden;background:#111}
+.states>div>.g{position:absolute;inset:-20px;filter:blur(24px);opacity:.9}
+.states>div>span{position:absolute;bottom:10px;right:12px;font-size:14px;font-weight:400}
+.type .a{font-family:'Frank Ruhl Libre',serif;font-weight:300;font-size:56px;line-height:1}
+.type .b{font-size:18px;margin-top:10px}
+.type .c{font-size:14px;color:var(--mu);margin-top:6px}
+</style>
+</head>
+<body>
+
+<!-- HOME: attention -->
+<section class="scr" id="home-attn">
+  <div class="top"><span class="mu">יום שני, 7 בדצמבר</span><span class="av">ד</span></div>
+  <div class="orb o-amber" style="width:300px;height:300px;left:45px;top:150px;opacity:.85"></div>
+  <svg class="ring" style="left:55px;top:160px;width:280px;height:280px" viewBox="0 0 280 280"><circle cx="140" cy="140" r="137" stroke="rgba(255,255,255,.15)"/><circle cx="140" cy="140" r="137" stroke="#F4EFE6" stroke-dasharray="860" stroke-dashoffset="191" transform="rotate(-90 140 140)"/></svg>
+  <div class="h-center" style="top:228px"><div class="h-big serif" dir="ltr">7/9</div><div style="font-size:16px;margin-top:4px;opacity:.9">אישרו הגעה</div></div>
+  <div class="h-msg" style="top:486px">שני לקוחות עוד לא אישרו.<br><span class="mu">נועה ב-11:00, אבי ב-15:30.</span>
+    <div class="chips"><span class="chip">₪2,340 צפוי היום</span><span class="chip">מקום 1 התמלא</span></div>
+  </div>
+  <div style="position:absolute;right:28px;left:28px;bottom:112px;z-index:4" class="pillbtn solid">שלח להם תזכורת</div>
+  <div class="nav"><span class="act"><i></i>היום</span><span><i></i>יומן</span><span><i></i>שיחות</span><span><i></i>לקוחות</span><span><i></i>עוד</span></div>
+</section>
+
+<!-- HOME: calm -->
+<section class="scr" id="home-calm">
+  <div class="top"><span class="mu">יום שני, 7 בדצמבר</span><span class="av">ד</span></div>
+  <div class="orb o-teal" style="width:300px;height:300px;left:45px;top:150px;opacity:.75"></div>
+  <svg class="ring" style="left:55px;top:160px;width:280px;height:280px" viewBox="0 0 280 280"><circle cx="140" cy="140" r="137" stroke="#F4EFE6"/></svg>
+  <div class="h-center" style="top:228px"><div class="h-big serif" dir="ltr">9/9</div><div style="font-size:16px;margin-top:4px;opacity:.9">אישרו הגעה</div></div>
+  <div class="h-msg" style="top:486px">כולם אישרו.<br><span class="mu">יום שקט לפניך. ב-11:00 מגיעה נועה.</span>
+    <div class="chips"><span class="chip">₪2,340 צפוי היום</span><span class="chip">2 בהמתנה למקום</span></div>
+  </div>
+  <div style="position:absolute;right:28px;left:28px;bottom:112px;z-index:4" class="pillbtn ghost">לפרטי הלקוח הבא</div>
+  <div class="nav"><span class="act"><i></i>היום</span><span><i></i>יומן</span><span><i></i>שיחות</span><span><i></i>לקוחות</span><span><i></i>עוד</span></div>
+</section>
+
+<!-- DAY -->
+<section class="scr" id="day">
+  <div class="orb o-amber" style="width:260px;height:260px;right:-150px;top:-110px;opacity:.4"></div>
+  <div class="top"><span class="mu">שבוע 50</span><span class="mu">היום ▾</span></div>
+  <div class="day-h"><h1 class="serif">יום שני</h1><div class="mu" style="font-size:15px;margin-top:4px">9 תורים · 1 מקום פנוי</div></div>
+  <div class="tl">
+    <div class="slot"><span class="t">09:30</span><span class="w">שירה אבוטבול<small>פן · 45 דק'</small></span><span class="st dim">הגיעה</span></div>
+    <div class="slot now"><span class="t" style="color:var(--amber)">10:42</span><span class="w" style="color:var(--amber);font-size:14px;font-weight:400">עכשיו</span></div>
+    <div class="slot"><span class="t">11:00</span><span class="w">נועה לוי<small>צבע · 90 דק'</small></span><span class="st" style="color:var(--amber)"><span class="dotc" style="background:var(--amber)"></span>לא אישרה</span></div>
+    <div class="slot"><span class="t">12:30</span><span class="w">רון שגיא<small>תספורת · 30 דק'</small></span><span class="st mu">אישר</span></div>
+    <div class="slot"><span class="t">14:00</span><span class="w">דני כהן<small>תספורת · מרשימת ההמתנה</small></span><span class="st" style="color:var(--teal)"><span class="dotc" style="background:var(--teal)"></span>מולא</span></div>
+    <div class="slot"><span class="t">15:30</span><span class="w">אבי מזרחי<small>תספורת וזקן · 45 דק'</small></span><span class="st" style="color:var(--amber)"><span class="dotc" style="background:var(--amber)"></span>לא אישר</span></div>
+    <div class="slot free"><span class="t">16:30</span><span class="w">פנוי · 30 דק'<small>2 ממתינים יקבלו הצעה</small></span><span class="st mu">הצע</span></div>
+    <div class="slot"><span class="t">17:00</span><span class="w">מאיה גולן<small>טיפול פנים · 60 דק'</small></span><span class="st mu">אישרה</span></div>
+  </div>
+  <div class="nav"><span><i></i>היום</span><span class="act"><i></i>יומן</span><span><i></i>שיחות</span><span><i></i>לקוחות</span><span><i></i>עוד</span></div>
+</section>
+
+<!-- NEXT CLIENT -->
+<section class="scr" id="next">
+  <div class="orb o-teal nx-orb"></div>
+  <div class="top"><span class="mu">‹ חזרה</span><span class="mu">הלקוח הבא</span></div>
+  <div class="nx">
+    <div class="t serif">11:00</div>
+    <div class="n">נועה לוי</div>
+    <div class="meta mu">צבע · 90 דק' · ₪380<br>ביקור 7 · אחרון לפני 5 שבועות<br>מקדמה ₪50 שמורה בכרטיס</div>
+    <div class="note"><span class="dim">הערה מהביקור הקודם</span><br>גוון 6.1, רגישות קלה בקרקפת. מעדיפה קפה בלי סוכר.</div>
+  </div>
+  <div style="position:absolute;right:28px;left:28px;bottom:112px;display:flex;gap:10px;z-index:4"><div class="pillbtn solid" style="flex:2">הגיעה</div><div class="pillbtn ghost" style="flex:1">התקשר</div></div>
+  <div class="nav"><span class="act"><i></i>היום</span><span><i></i>יומן</span><span><i></i>שיחות</span><span><i></i>לקוחות</span><span><i></i>עוד</span></div>
+</section>
+
+<!-- CHAT -->
+<section class="scr" id="chat">
+  <div class="orb o-teal" style="width:200px;height:200px;left:-80px;top:40px;opacity:.35"></div>
+  <div class="top"><span class="mu">‹ שיחות</span><span class="mu">וואטסאפ</span></div>
+  <div class="ch-h"><h1 class="serif">יעל ברק</h1><span class="tag">הבוט מטפל · תור נקבע</span></div>
+  <div class="msgs">
+    <div class="m c">היי! אפשר תור לגבות מחר אחה״צ?<small>16:02</small></div>
+    <div class="m b">היי יעל 😊 מחר אחה״צ פנוי ב:<small>הבוט · 16:02</small></div>
+    <div class="sl"><span class="pk">14:00</span><span>16:30</span><span>18:00</span></div>
+    <div class="m c">14:00 מעולה<small>16:03</small></div>
+    <div class="m b">קבעתי לך מחר, יום שלישי, ב-14:00 לעיצוב גבות (30 דק', ₪90). אשלח תזכורת יום לפני.<small>הבוט · 16:03</small></div>
+    <div class="sys">✓ התור נוסף ליומן</div>
+  </div>
+  <div class="take pillbtn ghost">השתלט על השיחה</div>
+  <div class="nav"><span><i></i>היום</span><span><i></i>יומן</span><span class="act"><i></i>שיחות</span><span><i></i>לקוחות</span><span><i></i>עוד</span></div>
+</section>
+
+<!-- BOOKING (customer) -->
+<section class="scr" id="booking">
+  <div class="orb o-amber bk-orb"></div>
+  <div class="bk">
+    <div class="mu" style="font-size:14px">סטודיו דנה · רמת גן</div>
+    <h1 class="serif" style="margin-top:6px">קביעת תור</h1>
+    <h2>שירות</h2>
+    <div class="svc"><span>תספורת</span><b class="mu">₪120</b></div>
+    <div class="svc sel"><span>צבע</span><b>₪380</b></div>
+    <div class="svc"><span>פן</span><b class="mu">₪90</b></div>
+    <h2>מתי</h2>
+    <div class="days"><span>ב'<br>7</span><span class="sel">ג'<br>8</span><span>ד'<br>9</span><span>ה'<br>10</span><span>א'<br>13</span></div>
+    <div class="times"><span>09:00</span><span>10:30</span><span class="sel">12:00</span><span>14:00</span><span>15:30</span><span>17:00</span></div>
+    <p class="dim" style="font-size:13px;margin-top:14px">המחירים כוללים מע״מ · ביטול חינם עד 24 שעות לפני</p>
+  </div>
+  <div class="bk-cta pillbtn solid">המשך · יום ג', 12:00</div>
+</section>
+
+<!-- BRAND -->
+<section id="brand" style="position:relative;overflow:hidden">
+  <div class="orb o-amber orbB"></div>
+  <div class="bs">
+    <div>
+      <div class="wm">ביומן<span class="dot"></span></div>
+      <div class="tagline">היומן שמרגיש את היום שלך.</div>
+      <div class="icons">
+        <div><div class="ic"><div class="g o-amber"></div><div class="r"></div></div><div class="lbl">אייקון אפליקציה</div></div>
+        <div><div class="ic"><div class="g o-teal"></div><div class="r"></div></div><div class="lbl">במצב רגוע</div></div>
+        <div><div class="ic s"><div class="g o-amber"></div><div class="r"></div></div><div class="lbl">60px</div></div>
+        <div><div class="ic xs"><div class="g o-amber"></div><div class="r"></div></div><div class="lbl">32px</div></div>
+      </div>
+    </div>
+    <div class="col">
+      <h3>צבעים</h3>
+      <div class="sw">
+        <div><div class="c" style="background:#0B0B0C"></div><div class="h">#0B0B0C</div><div class="n">לילה</div></div>
+        <div><div class="c" style="background:#F4EFE6"></div><div class="h">#F4EFE6</div><div class="n">נייר</div></div>
+        <div><div class="c" style="background:#A39E96"></div><div class="h">#A39E96</div><div class="n">משני</div></div>
+      </div>
+      <h3>הילה = מצב היום</h3>
+      <div class="states">
+        <div><div class="g o-teal"></div><span>רגוע</span></div>
+        <div><div class="g o-amber"></div><span>דורש פעולה</span></div>
+        <div><div class="g o-coral"></div><span>דחוף</span></div>
+      </div>
+      <h3>טיפוגרפיה</h3>
+      <div class="type"><div class="a">11:00 · 7/9</div><div class="b">Rubik Light לממשק ולטקסט</div><div class="c">Frank Ruhl Libre Light למספרים, שעות וכותרות</div></div>
+    </div>
+  </div>
+</section>
+
+<script>
+const s=new URLSearchParams(location.search).get('s')||'home-attn';
+document.getElementById(s).classList.add('on');
+</script>
+</body>
+</html>
