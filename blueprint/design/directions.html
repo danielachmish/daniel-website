@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מינימליזם קיצוני: שלוש וריאציות</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@300;400;500;700&family=Frank+Ruhl+Libre:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:#fff; color:#000; font-family:'IBM Plex Sans Hebrew',sans-serif; font-size:17px; line-height:1.5; }
+  .wrap { max-width:1280px; margin:0 auto; padding:56px 32px 80px; }
+  .intro { display:grid; grid-template-columns:1fr 1fr; gap:32px; border-bottom:1px solid #000; padding-bottom:32px; }
+  .intro h1 { font-weight:300; font-size:clamp(32px,4.4vw,56px); line-height:1.05; letter-spacing:-.5px; }
+  .intro p { font-size:17px; max-width:520px; }
+  .names { display:flex; gap:24px; margin-top:20px; flex-wrap:wrap; align-items:baseline; }
+  .names .lbl { font-size:15px; }
+  .names button { font:inherit; font-size:20px; background:none; border:0; color:#000; cursor:pointer; padding:10px 0; min-height:44px; border-bottom:1px solid transparent; }
+  .names button[aria-pressed="true"] { border-bottom-color:#000; font-weight:500; }
+  .names button:focus-visible { outline:2px solid #000; outline-offset:4px; }
+  .note { font-size:15px; margin-top:12px; }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); border-inline-start:1px solid #000; }
+  @media (max-width:1060px){ .grid { grid-template-columns:1fr; border-inline-start:0; } .intro { grid-template-columns:1fr; } .v { border-inline-start:0 !important; } }
+  .v { border-inline-end:1px solid #000; border-bottom:1px solid #000; padding:28px 28px 32px; display:flex; flex-direction:column; gap:24px; }
+  .grid .v:first-child { border-inline-end:1px solid #000; }
+  .v-num { font-family:'IBM Plex Mono',monospace; font-size:14px; direction:ltr; text-align:right; }
+  .v h2 { font-weight:500; font-size:22px; }
+  .v .desc { font-size:16px; }
+  .wm { font-size:44px; line-height:1; }
+  .spec { font-size:15px; border-top:1px solid #000; padding-top:12px; display:grid; grid-template-columns:auto 1fr; gap:4px 16px; }
+  .spec dt { font-weight:500; }
+  .sw { display:flex; gap:0; height:28px; border:1px solid #000; }
+  .sw i { flex:1; }
+
+  /* the screen */
+  .screen { border:1px solid #000; width:100%; max-width:340px; align-self:center; padding:24px 20px 20px; background:var(--bg); color:var(--fg); }
+  .s-date { font-size:15px; display:flex; justify-content:space-between; }
+  .s-big { font-size:64px; line-height:1; margin:18px 0 4px; font-weight:300; }
+  .s-sub { font-size:15px; margin-bottom:20px; }
+  .row { display:flex; justify-content:space-between; align-items:baseline; padding:12px 0; border-top:1px solid var(--rule); font-size:16px; gap:12px; }
+  .row:last-of-type { border-bottom:1px solid var(--rule); }
+  .row .t { font-variant-numeric:tabular-nums; min-width:48px; }
+  .row .who { flex:1; }
+  .act { display:block; width:100%; margin-top:20px; min-height:48px; font:inherit; font-size:16px; border:1px solid var(--fg); background:var(--fg); color:var(--bg); cursor:default; }
+  .chat { margin-top:24px; font-size:15px; }
+  .chat p { padding:6px 0; }
+  .chat small { font-size:13px; opacity:.75; }
+  .chat .them { text-align:left; }
+  .slots { display:flex; gap:0; margin-top:6px; border:1px solid var(--rule); }
+  .slots span { flex:1; text-align:center; padding:10px 0; font-variant-numeric:tabular-nums; }
+  .slots span + span { border-inline-start:1px solid var(--rule); }
+
+  /* 01 — pure */
+  .v1 { --bg:#fff; --fg:#000; --rule:#000; }
+  .v1 .wm { font-weight:500; letter-spacing:-1px; }
+  /* 02 — serif */
+  .v2 { --bg:#F7F5F0; --fg:#141414; --rule:#141414; }
+  .v2 .wm, .v2 .s-big { font-family:'Frank Ruhl Libre',serif; font-weight:400; }
+  .v2 .wm { font-size:52px; }
+  .v2 .screen { background:#F7F5F0; }
+  /* 03 — signal */
+  .v3 { --bg:#fff; --fg:#000; --rule:#D4D4D4; }
+  .v3 .wm { font-weight:700; letter-spacing:-1.5px; }
+  .v3 .s-big, .v3 .t, .v3 .slots span { font-family:'IBM Plex Mono',monospace; }
+  .v3 .s-big { font-size:56px; font-weight:400; }
+  .v3 .flag { color:#D00000; }
+  .v3 .act { background:#D00000; border-color:#D00000; color:#fff; }
+
+  footer { margin-top:32px; font-size:15px; display:grid; grid-template-columns:1fr 1fr; gap:32px; }
+  @media (max-width:1060px){ footer { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="intro">
+    <div>
+      <h1>מינימליזם קיצוני.<br>שלוש וריאציות.</h1>
+    </div>
+    <div>
+      <p>בלי צללים, בלי פינות מעוגלות, בלי אייקונים ובלי צבע מיותר. ההיררכיה נבנית רק מגודל, משקל וקו. כל וריאציה מציגה את אותו מסך: "היום" של בעל העסק, ושיחה עם הבוט.</p>
+      <div class="names" role="group" aria-label="שם המוצר">
+        <span class="lbl">שם:</span>
+      </div>
+      <p class="note">ביומן ותפסנו פנויים לפי הבדיקה (דומיינים וסימני מסחר). סגרנו תפוס כדומיין, ומוצג כאן כהשוואה בלבד.</p>
+    </div>
+  </section>
+
+  <div class="grid">
+    <section class="v v1" aria-labelledby="h1">
+      <div class="v-num">01</div>
+      <h2 id="h1">שחור על לבן</h2>
+      <p class="desc">רק שחור ולבן, בלי שום צבע. גופן אחד. הכי שקט והכי חד.</p>
+      <div class="wm js-name"></div>
+      <div class="screen" aria-label="מסך לדוגמה, וריאציה 01">
+        <div class="s-date"><span>יום שני</span><span>7.12</span></div>
+        <div class="s-big">9</div>
+        <div class="s-sub">תורים היום · 2 לא אישרו</div>
+        <div class="row"><span class="t">11:00</span><span class="who">נועה לוי</span><span>לא אישרה</span></div>
+        <div class="row"><span class="t">14:00</span><span class="who">דני כהן</span><span>מולא מהמתנה</span></div>
+        <div class="row"><span class="t">15:30</span><span class="who">אבי מזרחי</span><span>לא אישר</span></div>
+        <button class="act" type="button" tabindex="-1">שלח תזכורת לשניים</button>
+        <div class="chat">
+          <p class="them"><small>לקוח</small><br>אפשר תור מחר אחה״צ?</p>
+          <p><small>הבוט</small><br>מחר פנוי ב:</p>
+          <div class="slots"><span>14:00</span><span>16:30</span><span>18:00</span></div>
+        </div>
+      </div>
+      <dl class="spec"><dt>גופן</dt><dd>IBM Plex Sans Hebrew</dd><dt>צבעים</dt><dd><bdi dir="ltr">#000000 · #FFFFFF</bdi></dd></dl>
+      <div class="sw" aria-hidden="true"><i style="background:#000"></i><i style="background:#fff"></i></div>
+    </section>
+
+    <section class="v v2" aria-labelledby="h2">
+      <div class="v-num">02</div>
+      <h2 id="h2">נייר וסריף</h2>
+      <p class="desc">רקע בצבע נייר, ומספרים וכותרות בגופן עם סריפים, כמו יומן מודפס. מינימלי, עם קצת חום.</p>
+      <div class="wm js-name"></div>
+      <div class="screen" aria-label="מסך לדוגמה, וריאציה 02">
+        <div class="s-date"><span>יום שני</span><span>7.12</span></div>
+        <div class="s-big">9</div>
+        <div class="s-sub">תורים היום · 2 לא אישרו</div>
+        <div class="row"><span class="t">11:00</span><span class="who">נועה לוי</span><span>לא אישרה</span></div>
+        <div class="row"><span class="t">14:00</span><span class="who">דני כהן</span><span>מולא מהמתנה</span></div>
+        <div class="row"><span class="t">15:30</span><span class="who">אבי מזרחי</span><span>לא אישר</span></div>
+        <button class="act" type="button" tabindex="-1">שלח תזכורת לשניים</button>
+        <div class="chat">
+          <p class="them"><small>לקוח</small><br>אפשר תור מחר אחה״צ?</p>
+          <p><small>הבוט</small><br>מחר פנוי ב:</p>
+          <div class="slots"><span>14:00</span><span>16:30</span><span>18:00</span></div>
+        </div>
+      </div>
+      <dl class="spec"><dt>גופנים</dt><dd>Frank Ruhl Libre · IBM Plex Sans Hebrew</dd><dt>צבעים</dt><dd><bdi dir="ltr">#141414 · #F7F5F0</bdi></dd></dl>
+      <div class="sw" aria-hidden="true"><i style="background:#141414"></i><i style="background:#F7F5F0"></i></div>
+    </section>
+
+    <section class="v v3" aria-labelledby="h3">
+      <div class="v-num">03</div>
+      <h2 id="h3">אות אחד</h2>
+      <p class="desc">שחור ולבן, ואדום רק במקום שדורש פעולה. שעות ומספרים בגופן טכני. מרגיש כמו מכשיר מדויק.</p>
+      <div class="wm js-name"></div>
+      <div class="screen" aria-label="מסך לדוגמה, וריאציה 03">
+        <div class="s-date"><span>יום שני</span><span>7.12</span></div>
+        <div class="s-big">9</div>
+        <div class="s-sub">תורים היום · <span class="flag">2 לא אישרו</span></div>
+        <div class="row"><span class="t">11:00</span><span class="who">נועה לוי</span><span class="flag">לא אישרה</span></div>
+        <div class="row"><span class="t">14:00</span><span class="who">דני כהן</span><span>מולא מהמתנה</span></div>
+        <div class="row"><span class="t">15:30</span><span class="who">אבי מזרחי</span><span class="flag">לא אישר</span></div>
+        <button class="act" type="button" tabindex="-1">שלח תזכורת לשניים</button>
+        <div class="chat">
+          <p class="them"><small>לקוח</small><br>אפשר תור מחר אחה״צ?</p>
+          <p><small>הבוט</small><br>מחר פנוי ב:</p>
+          <div class="slots"><span>14:00</span><span>16:30</span><span>18:00</span></div>
+        </div>
+      </div>
+      <dl class="spec"><dt>גופנים</dt><dd>IBM Plex Sans Hebrew · IBM Plex Mono</dd><dt>צבעים</dt><dd><bdi dir="ltr">#000000 · #FFFFFF · #D00000</bdi></dd></dl>
+      <div class="sw" aria-hidden="true"><i style="background:#000"></i><i style="background:#fff"></i><i style="background:#D00000;flex:.25"></i></div>
+    </section>
+  </div>
+
+  <footer>
+    <p>הלוגו בשלב הזה הוא השם עצמו, בלי סמל. אחרי שתבחר שם ווריאציה, אבנה לוגו, אייקון לאפליקציה ומערכת עיצוב מלאה.</p>
+    <p>כל צבעי הטקסט עומדים בתקן הנגישות: שחור על לבן 21:1, על נייר 16.9:1, ואדום על לבן 5.7:1.</p>
+  </footer>
+</div>
+<script>
+  const NAMES = ['ביומן','תפסנו','סגרנו'];
+  const box = document.querySelector('.names');
+  function setName(n){
+    document.querySelectorAll('.js-name').forEach(el => el.textContent = n);
+    box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.textContent === n)));
+  }
+  NAMES.forEach(n => { const b=document.createElement('button'); b.type='button'; b.textContent=n; b.addEventListener('click',()=>setName(n)); box.appendChild(b); });
+  setName(NAMES[0]);
+</script>
+</body>
+</html>
