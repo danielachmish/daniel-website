@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>חוויה</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;700&family=Frank+Ruhl+Libre:wght@300;400&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:390px;height:844px;overflow:hidden;font-family:'Rubik',sans-serif}
+.c{position:absolute;inset:0;display:none;overflow:hidden}
+.c.on{display:block}
+.cap{position:absolute;bottom:22px;right:0;left:0;text-align:center;font-size:14px;letter-spacing:.3px;opacity:.75;z-index:20}
+
+/* ============ 1. FLOW — living timeline ============ */
+#flow{background:linear-gradient(160deg,#FFF4E8 0%,#FDE3D3 45%,#E9D9F2 100%);color:#2A1E2E}
+#flow .bg1,#flow .bg2{position:absolute;border-radius:50%;filter:blur(50px);opacity:.7}
+#flow .bg1{width:340px;height:340px;background:#FFB38A;top:-80px;left:-120px;animation:drift 9s ease-in-out infinite alternate}
+#flow .bg2{width:300px;height:300px;background:#C7B3F5;bottom:40px;right:-120px;animation:drift 11s ease-in-out infinite alternate-reverse}
+@keyframes drift{to{transform:translate(60px,40px) scale(1.1)}}
+#flow .hd{position:absolute;top:40px;right:28px;left:28px;z-index:5}
+#flow .hd small{font-size:15px;opacity:.7}
+#flow .hd h1{font-family:'Frank Ruhl Libre',serif;font-weight:300;font-size:38px;line-height:1.1;margin-top:4px}
+#flow svg.line{position:absolute;top:150px;right:0;width:390px;height:620px;z-index:2}
+#flow .path{fill:none;stroke:#2A1E2E;stroke-width:1.5;stroke-dasharray:900;stroke-dashoffset:900;animation:draw 1.6s .2s ease-out forwards;opacity:.5}
+@keyframes draw{to{stroke-dashoffset:0}}
+#flow .ap{position:absolute;z-index:4;display:flex;align-items:center;gap:10px;opacity:0;transform:translateY(16px);animation:rise .7s cubic-bezier(.2,.8,.2,1) forwards}
+#flow .dot{width:14px;height:14px;border-radius:50%;background:#2A1E2E;box-shadow:0 0 0 6px rgba(42,30,46,.08)}
+#flow .pill{background:rgba(255,255,255,.72);backdrop-filter:blur(10px);border-radius:22px;padding:10px 16px;font-size:16px;box-shadow:0 10px 30px rgba(120,60,90,.12)}
+#flow .pill b{font-weight:500;margin-inline-start:8px}
+#flow .pill.warn{background:#2A1E2E;color:#FFF4E8}
+@keyframes rise{to{opacity:1;transform:none}}
+#flow .gone{animation:rise .7s forwards, vanish .6s 3.2s forwards}
+@keyframes vanish{to{opacity:0;transform:scale(.8);filter:blur(6px)}}
+#flow .fill{opacity:0;animation:pop .8s 4.4s cubic-bezier(.2,1.4,.3,1) forwards}
+@keyframes pop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}
+#flow .ripple{position:absolute;width:14px;height:14px;border-radius:50%;border:2px solid #E0703F;opacity:0;animation:rip 1.4s 3.6s ease-out 2}
+@keyframes rip{0%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(9)}}
+#flow .now{position:absolute;z-index:3;right:24px;left:24px;height:1px;background:#E0703F;top:330px;animation:nowmove 7s linear forwards}
+#flow .now span{position:absolute;right:0;top:-22px;font-size:13px;color:#C2410C}
+@keyframes nowmove{to{top:360px}}
+#flow .toast{position:absolute;z-index:6;bottom:70px;right:28px;left:28px;background:#2A1E2E;color:#FFF4E8;border-radius:20px;padding:16px 18px;font-size:16px;opacity:0;transform:translateY(30px);animation:rise .6s 5.2s cubic-bezier(.2,.8,.2,1) forwards}
+#flow .toast small{display:block;opacity:.7;font-size:14px;margin-top:2px}
+
+/* ============ 2. DEPTH — stacked layers ============ */
+#depth{background:#101018;color:#fff;perspective:900px}
+#depth .glow{position:absolute;width:500px;height:500px;border-radius:50%;background:radial-gradient(circle,#5B5BFF 0%,transparent 60%);top:120px;left:-60px;opacity:.55;filter:blur(30px);animation:breathe 5s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.8;transform:scale(1.08)}}
+#depth .hd{position:absolute;top:44px;right:28px;left:28px;z-index:5}
+#depth .hd small{opacity:.6;font-size:15px}
+#depth .hd h1{font-weight:300;font-size:34px;margin-top:4px}
+#depth .stack{position:absolute;top:170px;right:28px;left:28px;height:330px;transform-style:preserve-3d;animation:tilt 6s ease-in-out infinite alternate}
+@keyframes tilt{from{transform:rotateX(8deg) rotateY(-6deg)}to{transform:rotateX(4deg) rotateY(6deg)}}
+#depth .card{position:absolute;inset:0;border-radius:28px;padding:26px;background:linear-gradient(150deg,#2B2B45,#191927);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(18px);box-shadow:0 30px 60px rgba(0,0,0,.45)}
+#depth .card.k3{transform:translateZ(-120px) translateY(-46px) scale(.9);opacity:.45}
+#depth .k2>*,#depth .k3>*{opacity:0;transition:none}
+#depth .k2>*{animation:fadein2 .5s 3.3s forwards}
+@keyframes fadein2{to{opacity:1}}
+#depth .card.k2{transform:translateZ(-60px) translateY(-23px) scale(.95);opacity:.7}
+#depth .card.k1{animation:flyout .9s 2.6s cubic-bezier(.6,0,.3,1) forwards}
+@keyframes flyout{to{transform:translateX(-460px) rotate(-14deg);opacity:0}}
+#depth .k2{animation:up2 .8s 2.9s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes up2{to{transform:none;opacity:1}}
+#depth .k3{animation:up3 .8s 3s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes up3{to{transform:translateZ(-60px) translateY(-23px) scale(.95);opacity:.7}}
+#depth .t{font-size:58px;font-weight:300;letter-spacing:-1px}
+#depth .n{font-size:24px;margin-top:6px}
+#depth .s{margin-top:14px;font-size:15px;opacity:.75}
+#depth .badge{display:inline-block;margin-top:18px;padding:8px 14px;border-radius:999px;font-size:14px;background:rgba(255,255,255,.12)}
+#depth .badge.w{background:#FFB547;color:#1A1200}
+#depth .chat{position:absolute;bottom:70px;right:28px;left:28px;display:flex;flex-direction:column;gap:8px;z-index:5}
+#depth .b{max-width:80%;padding:10px 14px;border-radius:18px;font-size:15px;opacity:0;transform:translateY(12px) scale(.96);animation:bub .5s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes bub{to{opacity:1;transform:none}}
+#depth .me{align-self:flex-end;background:rgba(255,255,255,.14);animation-delay:4s}
+#depth .bot{align-self:flex-start;background:#5B5BFF;animation-delay:5s}
+#depth .typing{align-self:flex-start;background:#5B5BFF;padding:12px 16px;border-radius:18px;opacity:0;animation:bub .3s 4.4s forwards, hide .1s 4.95s forwards}
+@keyframes hide{to{opacity:0;height:0;padding:0;margin:-8px 0 0}}
+#depth .typing i{display:inline-block;width:6px;height:6px;border-radius:50%;background:#fff;margin:0 2px;animation:blink 1s infinite}
+#depth .typing i:nth-child(2){animation-delay:.2s}#depth .typing i:nth-child(3){animation-delay:.4s}
+@keyframes blink{50%{opacity:.3}}
+#depth .slots{display:flex;gap:8px;opacity:0;animation:bub .5s 5.6s forwards}
+#depth .slots span{flex:1;text-align:center;padding:10px 0;border-radius:14px;border:1px solid rgba(255,255,255,.3);font-size:15px}
+#depth .slots span:first-child{animation:pick .4s 6.4s forwards}
+@keyframes pick{to{background:#fff;color:#101018}}
+
+/* ============ 3. AURA — ambient state ============ */
+#aura{background:#0B0B0C;color:#F4EFE6}
+#aura .orb{position:absolute;width:300px;height:300px;left:45px;top:210px;border-radius:50%;background:conic-gradient(from 0deg,#FF9F43,#FF5E62,#FFB86B,#FF9F43);filter:blur(38px);opacity:.85;animation:spin 8s linear infinite, calm 2.2s 4.2s ease-in-out forwards}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes calm{to{filter:blur(44px) hue-rotate(150deg);opacity:.7}}
+#aura .ring{position:absolute;left:55px;top:220px;width:280px;height:280px;z-index:3}
+#aura .ring circle{fill:none;stroke-width:2}
+#aura .ring .bgc{stroke:rgba(255,255,255,.15)}
+#aura .ring .fg{stroke:#F4EFE6;stroke-dasharray:860;stroke-dashoffset:860;transform:rotate(-90deg);transform-origin:center;animation:prog1 1.6s .4s ease-out forwards, prog2 1.2s 3.6s ease-in-out forwards}
+@keyframes prog1{to{stroke-dashoffset:191}}
+@keyframes prog2{from{stroke-dashoffset:191}to{stroke-dashoffset:0}}
+#aura .center{position:absolute;left:0;right:0;top:280px;text-align:center;z-index:4}
+#aura .big{font-family:'Frank Ruhl Libre',serif;font-weight:300;font-size:110px;line-height:1}
+#aura .lbl{font-size:16px;opacity:.75;margin-top:4px}
+#aura .hd{position:absolute;top:44px;right:28px;left:28px;z-index:4}
+#aura .hd small{opacity:.6;font-size:15px}
+#aura .msg{position:absolute;right:28px;left:28px;top:560px;font-size:22px;font-weight:300;line-height:1.35;z-index:4}
+#aura .msg span{display:block;opacity:0;animation:fadein .8s forwards}
+#aura .m1{animation-delay:1.2s !important}
+#aura .m1x{animation:fadein .8s 1.2s forwards, fadeout .5s 3.4s forwards !important}
+#aura .m2{animation-delay:4.3s !important;position:absolute;top:0}
+@keyframes fadein{to{opacity:1}}
+@keyframes fadeout{to{opacity:0}}
+#aura .act{position:absolute;right:28px;left:28px;bottom:70px;height:56px;border-radius:28px;border:1px solid rgba(244,239,230,.4);display:flex;align-items:center;justify-content:center;font-size:16px;z-index:4;opacity:0;animation:fadein .8s 1.8s forwards, press .3s 3s forwards, fadeout .5s 3.5s forwards}
+@keyframes press{to{background:#F4EFE6;color:#0B0B0C}}
+#aura .count{display:inline-block}
+</style>
+</head>
+<body>
+
+<section class="c" id="flow">
+  <div class="bg1"></div><div class="bg2"></div>
+  <div class="hd"><small>ביומן · יום שני</small><h1>היום שלך<br>זורם.</h1></div>
+  <svg class="line" viewBox="0 0 390 620"><path class="path" d="M300 0 C 360 120, 240 200, 300 300 S 250 480, 300 620"/></svg>
+  <div class="now"><span>עכשיו 10:42</span></div>
+  <div class="ap" style="top:178px;right:62px;animation-delay:.5s"><span class="dot"></span><span class="pill">09:30<b>שירה</b></span></div>
+  <div class="ap" style="top:262px;right:96px;animation-delay:.7s"><span class="dot"></span><span class="pill warn">11:00<b>נועה · עוד לא אישרה</b></span></div>
+  <div class="ap gone" style="top:372px;right:58px;animation-delay:.9s"><span class="dot"></span><span class="pill">14:00<b>יוסי · ביטל</b></span></div>
+  <span class="ripple" style="top:386px;right:58px"></span>
+  <div class="ap fill" style="top:372px;right:58px"><span class="dot" style="background:#E0703F"></span><span class="pill">14:00<b>דני · מרשימת ההמתנה</b></span></div>
+  <div class="ap" style="top:470px;right:92px;animation-delay:1.1s"><span class="dot"></span><span class="pill">15:30<b>אבי</b></span></div>
+  <div class="ap" style="top:560px;right:64px;animation-delay:1.3s"><span class="dot"></span><span class="pill">17:00<b>מאיה</b></span></div>
+  <div class="toast">המקום של 14:00 התמלא לבד<small>דני קיבל את התור תוך 4 דקות · ₪120 נשמרו</small></div>
+  <div class="cap">1 · זרימה</div>
+</section>
+
+<section class="c" id="depth">
+  <div class="glow"></div>
+  <div class="hd"><small>ביומן · עכשיו</small><h1>הלקוח הבא</h1></div>
+  <div class="stack">
+    <div class="card k3"><div class="t">15:30</div><div class="n">אבי מזרחי</div><div class="s">תספורת וזקן · 45 דק'</div></div>
+    <div class="card k2"><div class="t">14:00</div><div class="n">דני כהן</div><div class="s">תספורת · 30 דק'</div><span class="badge">אישר הגעה</span></div>
+    <div class="card k1"><div class="t">11:00</div><div class="n">נועה לוי</div><div class="s">צבע · 90 דק'</div><span class="badge w">עוד לא אישרה</span></div>
+  </div>
+  <div class="chat">
+    <div class="b me">היי, אפשר תור מחר אחה״צ?</div>
+    <div class="typing"><i></i><i></i><i></i></div>
+    <div class="b bot">בטח! מחר פנוי ב:</div>
+    <div class="slots"><span>14:00</span><span>16:30</span><span>18:00</span></div>
+  </div>
+  <div class="cap">2 · עומק</div>
+</section>
+
+<section class="c" id="aura">
+  <div class="hd"><small>ביומן · יום שני</small></div>
+  <div class="orb"></div>
+  <svg class="ring" viewBox="0 0 280 280"><circle class="bgc" cx="140" cy="140" r="137"/><circle class="fg" cx="140" cy="140" r="137"/></svg>
+  <div class="center"><div class="big" dir="ltr"><span class="count" id="cnt">7</span>/9</div><div class="lbl">אישרו הגעה</div></div>
+  <div class="msg"><span class="m1 m1x">שני לקוחות עוד לא אישרו.<br>לשלוח להם תזכורת?</span><span class="m2">כולם אישרו.<br>יום שקט לפניך.</span></div>
+  <div class="act">שלח תזכורת</div>
+  <div class="cap">3 · הילה</div>
+</section>
+
+<script>
+const c=new URLSearchParams(location.search).get('c')||'flow';
+document.getElementById(c).classList.add('on');
+if(c==='aura'){ setTimeout(()=>document.getElementById('cnt').textContent='8',4000); setTimeout(()=>document.getElementById('cnt').textContent='9',4500); }
+</script>
+</body>
+</html>
