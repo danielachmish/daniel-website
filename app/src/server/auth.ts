@@ -12,7 +12,7 @@ const OTP_TTL_MIN = 10;
 const MAX_FAILURES = 5;
 const LOCK_MIN = 15;
 
-export async function requestOtp(rawPhone: string): Promise<{ phone: string }> {
+export async function requestOtp(rawPhone: string): Promise<{ phone: string; devCode?: string }> {
   const phone = normalizePhone(rawPhone);
   if (!phone) throw bad('invalid_phone', 'מספר הטלפון לא תקין');
   const code = otpCode();
@@ -26,7 +26,9 @@ export async function requestOtp(rawPhone: string): Promise<{ phone: string }> {
   });
   // הקוד נשלח ב-SMS (וואטסאפ דורש תבנית אימות מאושרת; יתווסף אחרי אישור Meta)
   await deliver({ channel: 'sms', to: phone, body: `הקוד שלך לביומן: ${code}\nתקף ל-${OTP_TTL_MIN} דקות. לא לשתף.` });
-  return { phone };
+  // סביבת פיתוח בלבד (לא בייצור): הקוד חוזר בתשובה כדי לבדוק בלי SMS
+  const echo = process.env.NODE_ENV !== 'production' && process.env.OTP_DEV_ECHO === '1';
+  return echo ? { phone, devCode: code } : { phone };
 }
 
 export async function verifyOtp(rawPhone: string, code: string): Promise<string> {
