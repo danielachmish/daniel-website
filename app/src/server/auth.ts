@@ -74,14 +74,17 @@ export function sessionCookie(kind: 'user' | 'customer', token: string) {
 
 export type UserSession = { userId: string; phone: string; name: string | null; isAdmin: boolean };
 
-async function tokenFrom(name: string, headerToken?: string | null) {
+async function tokenFrom(name: string, headerToken?: string | null, req?: { headers: Headers }) {
   if (headerToken) return headerToken;
+  const raw = req?.headers.get('cookie');
+  if (raw) for (const part of raw.split(';')) { const [k, ...v] = part.trim().split('='); if (k === name) return decodeURIComponent(v.join('=')); }
+  if (req) return undefined;
   try { return (await cookies()).get(name)?.value; } catch { return undefined; }
 }
 
 export async function getUser(req?: { headers: Headers }): Promise<UserSession | null> {
   const auth = req?.headers.get('authorization');
-  const token = await tokenFrom(USER_COOKIE, auth?.startsWith('Bearer ') ? auth.slice(7) : null);
+  const token = await tokenFrom(USER_COOKIE, auth?.startsWith('Bearer ') ? auth.slice(7) : null, req);
   if (!token) return null;
   return withGlobal(async (q) => {
     const r = await q.one(`SELECT u.id, u.phone, u.name, u.is_platform_admin FROM sessions s JOIN users u ON u.id=s.user_id
@@ -92,7 +95,7 @@ export async function getUser(req?: { headers: Headers }): Promise<UserSession |
 
 export async function getCustomerPhone(req?: { headers: Headers }): Promise<string | null> {
   const h = req?.headers.get('x-customer-token');
-  const token = await tokenFrom(CUSTOMER_COOKIE, h);
+  const token = await tokenFrom(CUSTOMER_COOKIE, h, req);
   if (!token) return null;
   return withGlobal(async (q) => (await q.one("SELECT phone FROM sessions WHERE token_hash=$1 AND kind='customer' AND expires_at > now()", [sha256(token)]))?.phone ?? null);
 }
