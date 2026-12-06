@@ -130,6 +130,20 @@ export const opsRoutes: RouteDef[] = [
   } },
   { method: 'DELETE', path: 'knowledge/:id', roles: ADMINS, fn: async (c) => { await c.q('DELETE FROM knowledge_items WHERE id=$1', [c.p.id]); return { ok: true }; } },
 
+  // ---------- גישת תמיכה זמנית (רק באישור הבעלים) ----------
+  { method: 'GET', path: 'support-access', roles: ['owner'], fn: async (c) => ({ grant: await c.q.one('SELECT id, expires_at FROM support_access_grants WHERE expires_at > now() AND revoked_at IS NULL ORDER BY expires_at DESC LIMIT 1') }) },
+  { method: 'POST', path: 'support-access', roles: ['owner'], fn: async (c) => {
+    const d = await body(c.req, z.object({ hours: z.number().int().min(1).max(72).default(24) }));
+    const g = await c.q.one("INSERT INTO support_access_grants (business_id, granted_by, expires_at) VALUES ($1,$2, now() + make_interval(hours => $3)) RETURNING id, expires_at", [c.biz.id, c.m.userId, d.hours]);
+    await audit(c.q, { businessId: c.biz.id, actorKind: c.actor.kind, actorId: c.actor.id, action: 'support.grant', entity: 'business', entityId: c.biz.id, data: { hours: d.hours } });
+    return { grant: g };
+  } },
+  { method: 'DELETE', path: 'support-access', roles: ['owner'], fn: async (c) => {
+    await c.q('UPDATE support_access_grants SET revoked_at=now() WHERE revoked_at IS NULL AND expires_at > now()');
+    await audit(c.q, { businessId: c.biz.id, actorKind: c.actor.kind, actorId: c.actor.id, action: 'support.revoke', entity: 'business', entityId: c.biz.id });
+    return { ok: true };
+  } },
+
   // ---------- יומן פעולות ----------
   { method: 'GET', path: 'audit', roles: ['owner'], fn: async (c) => {
     const before = c.url.searchParams.get('before');

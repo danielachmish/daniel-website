@@ -12,7 +12,8 @@
     "worker": "tsx scripts/worker.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "qa:authz": "node scripts/qa_authz.mjs"
+    "qa:authz": "vitest run tests/authz-matrix.test.ts",
+    "e2e": "node tests/e2e/flow.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

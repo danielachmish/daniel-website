@@ -102,7 +102,7 @@ export default function Calendar() {
             <div key={d} style={{ borderInlineStart: '1px solid var(--ln)', padding: '0 6px', minHeight: 240 }}>
               <button className={`chip ${today ? 'on' : ''}`} style={{ width: '100%', justifyContent: 'center' }} onClick={() => { setDate(d); setView('day'); }}>{DOW[new Date(d + 'T12:00:00Z').getUTCDay()]} {+d.slice(8)}/{+d.slice(5, 7)}</button>
               <div className="col gap4 mt8">{list.map((a: any) => <button key={a.id} className="small" onClick={() => setOpen(a.id)} style={{ textAlign: 'start', border: 0, borderInlineStart: `3px solid ${a.items[0]?.color || 'var(--accent)'}`, background: 'var(--bg2)', borderRadius: 8, padding: '6px 8px', cursor: 'pointer', opacity: a.status.startsWith('pending') ? 0.7 : 1 }}><b className="num" style={{ fontWeight: 500 }}>{fmtTime(a.starts_at)}</b> {a.customer_name}</button>)}</div>
-              <span className="tiny dim">{list.length ? `${list.length} תורים` : ''}</span>
+              <span className="tiny dim">{list.length === 1 ? 'תור אחד' : list.length ? `${list.length} תורים` : ''}</span>
             </div>); })}
         </div>
       ) : (

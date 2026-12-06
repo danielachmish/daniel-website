@@ -12,8 +12,8 @@ export const conflict = (code: string, msg: string, extra?: Record<string, unkno
 
 export function json(data: unknown, status = 200) { return NextResponse.json(data, { status }); }
 
-type Ctx = { params: Promise<Record<string, string>> };
-export function route(fn: (req: NextRequest, params: Record<string, string>) => Promise<unknown>) {
+type Ctx = { params: Promise<any> };
+export function route(fn: (req: NextRequest, params: Record<string, any>) => Promise<unknown>) {
   return async (req: NextRequest, ctx: Ctx) => {
     try {
       if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !originOk(req)) throw forbidden('בקשה ממקור לא מורשה');

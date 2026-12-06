@@ -6,3 +6,5 @@ uploads
 *.tsbuildinfo
 next-env.d.ts
 test-results
+.dev-outbox.jsonl
+e2e-shots

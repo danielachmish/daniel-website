@@ -25,6 +25,7 @@ export const customerRoutes: RouteDef[] = [
     const s = (c.url.searchParams.get('q') || '').trim();
     const params: any[] = [];
     let where = 'cu.deleted_at IS NULL AND cu.merged_into IS NULL' + ownCustomerSql(c.m);
+    if (c.url.searchParams.get('debt') === '1') where += " AND EXISTS (SELECT 1 FROM appointments a WHERE a.customer_id=cu.id AND a.status='completed' AND a.payment_status IN ('unpaid','partial'))";
     if (s) { params.push(`%${s}%`, `%${s.replace(/\D/g, '').replace(/^0/, '')}%`); where += ` AND (cu.name ILIKE $1 OR ($2 <> '%%' AND cu.phone LIKE $2))`; }
     const rows = await c.q(`SELECT cu.id, cu.name, cu.phone, cu.tags, cu.flag, cu.no_show_count,
       (SELECT max(starts_at) FROM appointments a WHERE a.customer_id=cu.id AND a.status='completed') AS last_visit,

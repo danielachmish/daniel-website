@@ -51,7 +51,7 @@ export default function Today() {
                 ))}</div>
               </section>
             )}
-            <section className="mt24" aria-labelledby="ls"><div className="row between"><h2 id="ls">היום</h2><span className="mu small">מחר: {d.stats.tomorrow} תורים</span></div>
+            <section className="mt24" aria-labelledby="ls"><div className="row between"><h2 id="ls">היום</h2><span className="mu small">מחר: {d.stats.tomorrow === 1 ? 'תור אחד' : `${d.stats.tomorrow} תורים`}</span></div>
               {d.appointments.length === 0 ? <p className="empty">אין תורים היום. {isFront && <Link href={`/app/${bid}/more/fill`}>רשימת המתנה ←</Link>}</p> : (
                 <div className="list mt8">{d.appointments.map((a: any) => (
                   <button key={a.id} className="item" style={{ background: 'none', border: 0, width: '100%', textAlign: 'start', cursor: 'pointer', opacity: ['cancelled', 'no_show'].includes(a.status) ? 0.5 : 1 }} onClick={() => setOpen(a.id)}>

@@ -224,11 +224,11 @@ export function Booking({ d, embed = false }: { d: PageData; embed?: boolean }) 
         {needForms.map((f) => (
           <fieldset key={f.id} className="col panel" style={{ border: '1px solid var(--ln)' }}>
             <legend className="small mu">{f.name}{f.isHealth ? ' · נשמר מוצפן, רק בעל/ת העסק רואה' : ''}</legend>
-            {f.fields.map((fl) => fl.type === 'checkbox' ? (
+            {f.fields.map((fl) => fl.type === 'check' ? (
               <label key={fl.id} className="check"><input type="checkbox" required={fl.required} checked={!!forms[f.id]?.[fl.id]} onChange={(e) => setForms({ ...forms, [f.id]: { ...forms[f.id], [fl.id]: e.target.checked } })} /><span>{fl.label}</span></label>
             ) : (
               <div key={fl.id} className="field"><label htmlFor={`${f.id}-${fl.id}`}>{fl.label}{fl.required ? '' : ' (לא חובה)'}</label>
-                {fl.type === 'select' ? <select id={`${f.id}-${fl.id}`} className="input" required={fl.required} value={String(forms[f.id]?.[fl.id] ?? '')} onChange={(e) => setForms({ ...forms, [f.id]: { ...forms[f.id], [fl.id]: e.target.value } })}><option value="">בחירה…</option>{fl.options?.map((o) => <option key={o}>{o}</option>)}</select>
+                {fl.type === 'yesno' ? <select id={`${f.id}-${fl.id}`} className="input" required={fl.required} value={String(forms[f.id]?.[fl.id] ?? '')} onChange={(e) => setForms({ ...forms, [f.id]: { ...forms[f.id], [fl.id]: e.target.value } })}><option value="">בחירה…</option><option>כן</option><option>לא</option></select>
                   : <textarea id={`${f.id}-${fl.id}`} className="input" required={fl.required} value={String(forms[f.id]?.[fl.id] ?? '')} onChange={(e) => setForms({ ...forms, [f.id]: { ...forms[f.id], [fl.id]: e.target.value } })} />}
               </div>
             ))}

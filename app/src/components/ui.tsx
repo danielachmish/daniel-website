@@ -132,3 +132,4 @@ export const ilDate = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 
 export function PhoneInput({ value, onChange, id = 'phone', autoFocus }: { value: string; onChange: (v: string) => void; id?: string; autoFocus?: boolean }) {
   return <input id={id} className="input ltr" style={{ display: 'block', textAlign: 'right' }} type="tel" inputMode="tel" autoComplete="tel" placeholder="050-000-0000" value={value} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />;
 }
+export const minToHHMM = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;

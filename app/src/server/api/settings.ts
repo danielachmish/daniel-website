@@ -7,6 +7,7 @@ import { settingsOf, maxLegalCancelFee, cancellationPolicyText } from '../settin
 import { dominantColor, iconsFromLogo, letterIcons, storeIcons, brandVars, accessibleAccent, contrast, THEME_BG } from '../branding';
 import { normalizePhone } from '@/lib/phone';
 import sharp from 'sharp';
+import { callsKey } from '../webhooks';
 
 const SettingsPatch = z.object({
   booking: z.object({ slotStepMin: z.number().int().min(5).max(120), minNoticeMin: z.number().int().min(0).max(14 * 1440), maxAdvanceDays: z.number().int().min(1).max(365), existingOnly: z.boolean(), selfBooking: z.boolean(), approval: z.enum(['none', 'all', 'new']), avoidGaps: z.boolean() }).partial().optional(),
@@ -32,6 +33,8 @@ export const settingsRoutes: RouteDef[] = [
       settings: b.s, policyText: cancellationPolicyText(b.s), maxLegalFeeNote: 'דמי ביטול בעסקה מרחוק מוגבלים בחוק ל-5% מהמחיר או ₪100, הנמוך מביניהם (לאימות עם עו"ד)',
       page: { name: b.name, slug: b.slug, about: b.about, pinnedNote: b.pinned_note, address: b.address, city: b.city, phone: b.phone, instagram: b.instagram, wazeUrl: b.waze_url, photos: b.photos, businessType: b.business_type, whatsappStatus: b.whatsapp_status },
       branding: branding && { ...branding, ...brandVars(branding) },
+      subscription: await c.q.one('SELECT plan, status, trial_ends_at FROM subscriptions WHERE business_id=$1', [b.id]),
+      callsWebhook: ['owner', 'manager'].includes(c.m.role) ? `${process.env.APP_URL}/api/webhooks/calls/${b.id}?key=${callsKey(b.id)}` : null,
       links: { page: `${process.env.APP_URL}/b/${b.slug}`, embed: `<iframe src="${process.env.APP_URL}/b/${b.slug}/embed" style="width:100%;height:720px;border:0" title="${b.name}"></iframe>` },
     };
   } },
