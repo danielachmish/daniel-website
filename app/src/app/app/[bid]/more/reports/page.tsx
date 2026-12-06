@@ -21,15 +21,15 @@ function Bars({ rows }: { rows: { day: string; n: number; revenue: number }[] })
   const H = 160;
   return (
     <figure className="mt8">
-      <figcaption className="row between"><h3>הכנסות לפי יום</h3><button className="link small" onClick={() => setTable(!table)}>{table ? 'גרף' : 'טבלה'}</button></figcaption>
+      <figcaption className="row between"><h2 style={{ fontSize: 18 }}>הכנסות לפי יום</h2><button className="link small" onClick={() => setTable(!table)}>{table ? 'גרף' : 'טבלה'}</button></figcaption>
       {table ? (
         <table className="t mt8"><thead><tr><th>יום</th><th>תורים</th><th>הכנסות</th></tr></thead><tbody>{rows.map((r) => <tr key={r.day}><td className="num">{r.day.slice(8)}/{r.day.slice(5, 7)}</td><td className="num">{r.n}</td><td className="num">{shekel(r.revenue)}</td></tr>)}</tbody></table>
       ) : (
         <div style={{ position: 'relative', marginTop: 12 }}>
           <div className="tiny dim" style={{ position: 'absolute', insetInlineEnd: 0, top: -4 }}>{shekel(max)}</div>
-          <div role="img" aria-label={`הכנסות לפי יום, שיא ${shekel(max)}`} style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: H, borderBottom: '1px solid var(--ln2)', direction: 'ltr' }} onMouseLeave={() => setHover(null)}>
+          <div role="list" aria-label={`הכנסות לפי יום, שיא ${shekel(max)}`} style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: H, borderBottom: '1px solid var(--ln2)', direction: 'ltr' }} onMouseLeave={() => setHover(null)}>
             {rows.map((r, i) => (
-              <div key={r.day} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0} aria-label={`${r.day}: ${shekel(r.revenue)}, ${plural(r.n)}`} style={{ flex: 1, height: '100%', display: 'flex', alignItems: 'flex-end', cursor: 'default' }}>
+              <div key={r.day} role="listitem" onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0} aria-label={`${r.day}: ${shekel(r.revenue)}, ${plural(r.n)}`} style={{ flex: 1, height: '100%', display: 'flex', alignItems: 'flex-end', cursor: 'default' }}>
                 <div style={{ width: '100%', height: Math.max(r.revenue ? 2 : 0, (r.revenue / max) * H), background: 'var(--accent)', opacity: hover === null || hover === i ? 1 : 0.45, borderRadius: '4px 4px 0 0' }} />
               </div>
             ))}

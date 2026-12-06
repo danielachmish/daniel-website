@@ -25,7 +25,7 @@ export default function More() {
     <main className="page">
       <PageHead title="עוד" sub={cat.business.name} />
       {groups.filter(([, l]) => l.length).map(([g, list]) => (
-        <section key={g} className="mt24"><h3 className="mu small">{g}</h3>
+        <section key={g} className="mt24"><h2 className="mu small" style={{ fontSize: 14, fontWeight: 400 }}>{g}</h2>
           <div className="list mt8">{list.map(([href, t, sub]) => <Link key={href} className="item" href={href}><div className="w"><span>{t}</span>{sub && <small>{sub}</small>}</div><span className="mu">←</span></Link>)}</div>
         </section>
       ))}

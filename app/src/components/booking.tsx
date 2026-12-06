@@ -140,7 +140,7 @@ export function Booking({ d, embed = false }: { d: PageData; embed?: boolean }) 
   if (step === 'service') return (
     <div>
       {head('שלב 1 מתוך 3', embed ? undefined : () => setStep('home'))}
-      <h2 className="mt8">מה עושים?</h2>
+      <h1 className="mt8" style={{ fontSize: 28 }}>מה עושים?</h1>
       <p className="hint">אפשר לבחור יותר משירות אחד</p>
       <div className="list mt16">{d.services.map((s) => {
         const on = sel.includes(s.id);
@@ -150,7 +150,7 @@ export function Booking({ d, embed = false }: { d: PageData; embed?: boolean }) 
         </label>;
       })}</div>
       {sel.length > 0 && staffOptions.length > 1 && (
-        <div className="mt24"><h3>אצל מי?</h3>
+        <div className="mt24"><h2 style={{ fontSize: 18 }}>אצל מי?</h2>
           <div className="row wrap gap8 mt8" role="radiogroup" aria-label="איש צוות">
             <button role="radio" aria-checked={!staff} className={`chip ${!staff ? 'on' : ''}`} onClick={() => setStaff(null)}>לא משנה (הכי מוקדם)</button>
             {staffOptions.map((st) => <button key={st.id} role="radio" aria-checked={staff === st.id} className={`chip ${staff === st.id ? 'on' : ''}`} onClick={() => setStaff(st.id)}>{st.name}</button>)}
@@ -170,13 +170,13 @@ export function Booking({ d, embed = false }: { d: PageData; embed?: boolean }) 
     return (
       <div>
         {head('שלב 2 מתוך 3', () => setStep('service'))}
-        <h2 className="mt8">מתי נוח?</h2>
+        <h1 className="mt8" style={{ fontSize: 28 }}>מתי נוח?</h1>
         <p className="mu small">{svcs.map((s) => s.name).join(' + ')} · {total} דק׳</p>
         {!days ? <Skeleton lines={3} /> : (<>
           <div className="row gap8 mt16" style={{ overflowX: 'auto', paddingBottom: 6 }} role="tablist" aria-label="ימים">
             {days.map((x) => {
               const dt = new Date(x.date + 'T12:00:00'); const on = x.date === day; const has = x.slots.length > 0;
-              return <button key={x.date} role="tab" aria-selected={on} onClick={() => { setDay(x.date); setSlot(null); setWl('idle'); }} className={`chip ${on ? 'on' : ''}`} style={{ flexDirection: 'column', minWidth: 58, padding: '8px 10px', opacity: has ? 1 : 0.45, borderRadius: 16 }}>
+              return <button key={x.date} role="tab" aria-selected={on} onClick={() => { setDay(x.date); setSlot(null); setWl('idle'); }} className={`chip ${on ? 'on' : ''}`} style={{ flexDirection: 'column', minWidth: 58, padding: '8px 10px', opacity: has ? 1 : 0.72, borderStyle: has ? 'solid' : 'dashed', borderRadius: 16 }}>
                 <span className="tiny">{x.date === ilDate(new Date()) ? 'היום' : DAYS[dt.getDay()]}</span><span className="num">{dt.getDate()}/{dt.getMonth() + 1}</span>
               </button>;
             })}
@@ -188,7 +188,7 @@ export function Booking({ d, embed = false }: { d: PageData; embed?: boolean }) 
                 : <button className="btn mt16" disabled={busy} onClick={joinWaitlist}>להודיע לי אם מתפנה מקום</button>}
             </div>
           ) : groups.map(({ g, s }) => (
-            <div key={g} className="mt24"><h3 className="mu small">{g}</h3>
+            <div key={g} className="mt24"><h2 className="mu small" style={{ fontSize: 14, fontWeight: 400 }}>{g}</h2>
               <div className="row wrap gap8 mt8">{s.map((x) => <button key={x.start} className={`chip num ${slot?.start === x.start ? 'on' : ''}`} style={{ minWidth: 76, justifyContent: 'center', minHeight: 44 }} aria-pressed={slot?.start === x.start} onClick={() => setSlot(x)}>{fmtTime(x.start)}{x.best && slot?.start !== x.start ? <span aria-label="מומלץ" style={{ color: 'var(--accent)' }}> ✦</span> : null}</button>)}</div>
             </div>
           ))}
@@ -204,7 +204,7 @@ export function Booking({ d, embed = false }: { d: PageData; embed?: boolean }) 
   if (step === 'verify') return (
     <div>
       {head('שלב 3 מתוך 3', () => setStep('time'))}
-      <h2 className="mt8">רק לוודא שזה את/ה</h2>
+      <h1 className="mt8" style={{ fontSize: 28 }}>רק לוודא שזה את/ה</h1>
       <p className="mu small mt8">כדי שנוכל לשלוח אישור ותזכורת, ושאף אחד לא יקבע תור על השם שלך.</p>
       <div className="mt24"><PhoneOtp kind="customer" cta="שלחו קוד" onDone={async () => { await loadMe(); setStep(slot ? 'details' : 'time'); }} /></div>
     </div>
@@ -213,7 +213,7 @@ export function Booking({ d, embed = false }: { d: PageData; embed?: boolean }) 
   if (step === 'details') return (
     <div>
       {head('שלב 3 מתוך 3', () => setStep('time'))}
-      <h2 className="mt8">כמעט סיימנו</h2>
+      <h1 className="mt8" style={{ fontSize: 28 }}>כמעט סיימנו</h1>
       <div className="panel mt16">
         <p>{svcs.map((s) => s.name).join(' + ')}</p>
         <p className="mu num">{new Date(slot!.start).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'Asia/Jerusalem' })} · {fmtTime(slot!.start)}</p>

@@ -297,7 +297,7 @@ function Photos() {
   const toast = useToast();
   const photos: string[] = s.data?.page.photos || [];
   return (
-    <section className="mt24"><h3>תמונות</h3>
+    <section className="mt24"><h2 style={{ fontSize: 18 }}>תמונות</h2>
       <div className="row wrap gap8 mt8">{photos.map((id) => <div key={id} style={{ position: 'relative' }}><img src={`/api/a/${id}`} alt="" height={90} style={{ borderRadius: 10 }} /><button className="iconbtn" aria-label="מחיקת תמונה" style={{ position: 'absolute', top: 4, insetInlineEnd: 4, width: 32, height: 32, background: 'var(--bg)' }} onClick={async () => { await api(`/api/b/${bid}/photos/${id}`, { method: 'DELETE' }); s.reload(); }}>✕</button></div>)}</div>
       <label className="btn sm mt8" style={{ cursor: 'pointer' }}>+ תמונה<input type="file" className="sr" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const fd = new FormData(); fd.append('photo', f); const r = await fetch(`/api/b/${bid}/photos`, { method: 'POST', body: fd }); if (!r.ok) toast((await r.json()).message); s.reload(); }} /></label>
     </section>
