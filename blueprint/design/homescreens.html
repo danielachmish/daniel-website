@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500&family=Frank+Ruhl+Libre:wght@300;400&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:390px;height:844px;overflow:hidden;font-family:'Rubik',sans-serif;color:#fff}
+.scr{position:relative;width:390px;height:844px;overflow:hidden}
+.wall{position:absolute;inset:0}
+.sb{position:absolute;top:14px;right:28px;left:28px;display:flex;justify-content:space-between;font-size:15px;font-weight:500;direction:ltr;z-index:3}
+.clock{position:absolute;top:70px;left:0;right:0;text-align:center;z-index:3;text-shadow:0 2px 12px rgba(0,0,0,.25)}
+.clock .d{font-size:17px;font-weight:400}
+.clock .t{font-size:84px;font-weight:300;line-height:1.05;direction:ltr}
+.area{position:absolute;top:250px;right:22px;left:22px;z-index:3;display:grid;grid-template-columns:repeat(4,1fr);gap:20px 0;justify-items:center}
+.app{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;font-weight:400;text-shadow:0 1px 4px rgba(0,0,0,.4);width:76px;text-align:center}
+.ic{width:62px;height:62px;border-radius:15px;position:relative;overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.gen{background:rgba(255,255,255,.22);backdrop-filter:blur(12px)}
+.gen svg{position:absolute;inset:16px;width:30px;height:30px;stroke:#fff;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.92}
+.widget{grid-column:span 2;width:150px;height:150px;border-radius:24px;position:relative;overflow:hidden;padding:14px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+.widget .wn{font-size:12px;font-weight:500;opacity:.85;position:relative}
+.widget .wt{font-family:'Frank Ruhl Libre',serif;font-weight:300;font-size:44px;line-height:1;position:relative;direction:ltr;text-align:right}
+.widget .wd{font-size:12px;opacity:.85;position:relative}
+.wlabel{grid-column:span 2;text-align:center;font-size:11.5px;margin-top:-12px}
+.dock{position:absolute;bottom:22px;right:14px;left:14px;height:92px;border-radius:32px;background:rgba(255,255,255,.2);backdrop-filter:blur(20px);display:flex;justify-content:space-around;align-items:center;z-index:3}
+.dock .ic{width:60px;height:60px}
+.biz .g{position:absolute;border-radius:50%;filter:blur(9px)}
+.biz .m{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.ring{position:absolute;border-radius:50%;border:1.6px solid rgba(255,255,255,.9)}
+.light .app{color:#3A1F2E;text-shadow:none}.light .gen{background:rgba(58,31,46,.16)}.light .gen svg{stroke:#3A1F2E}.light .dock{background:rgba(58,31,46,.14)}
+.hint{position:absolute;bottom:126px;left:0;right:0;text-align:center;z-index:3}
+.hint span{display:inline-block;font-size:12px;padding:6px 12px;border-radius:999px;background:rgba(0,0,0,.35);backdrop-filter:blur(10px)}
+</style>
+</head>
+<body>
+<div class="scr" id="s"></div>
+<script>
+const GEN = {
+ phone:'<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+ msg:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+ cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+ map:'<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2v14M15 6v14"/>',
+ mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+ music:'<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+ cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+ photo:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
+ set:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+ note:'<path d="M5 3h10l4 4v14H5z"/><path d="M9 12h6M9 16h6"/>',
+ bank:'<path d="M3 10 12 4l9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18"/>',
+ weather:'<circle cx="9" cy="10" r="3"/><path d="M14 18H7a4 4 0 0 1 0-8M15 11a4 4 0 1 1 0 7"/>'
+};
+const gen = (k,label)=>`<div class="app"><div class="ic gen"><svg viewBox="0 0 24 24">${GEN[k]}</svg></div>${label}</div>`;
+
+const B = {
+ 1:{ name:'הספר של רון', short:'הספר של רון', time:'09:41', date:'יום ראשון, 6 בדצמבר',
+     wall:`<svg viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice" width="390" height="844"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B2340"/><stop offset=".45" stop-color="#5B3A63"/><stop offset=".75" stop-color="#D9775A"/><stop offset="1" stop-color="#F2B66D"/></linearGradient></defs><rect width="390" height="844" fill="url(#sky)"/><circle cx="270" cy="560" r="46" fill="#FFD9A0" opacity=".9"/><path d="M0 600 L70 520 L130 580 L200 470 L280 560 L340 500 L390 540 V844 H0z" fill="#2B2238"/><path d="M0 680 L90 610 L170 670 L250 600 L330 660 L390 630 V844 H0z" fill="#1A1526"/></svg>`,
+     icon:`<div class="g" style="inset:8px;background:conic-gradient(#FF9F43,#FF5E62,#FFB86B,#FF9F43)"></div><div class="m"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"><circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M8 16.5 17 4M16 16.5 7 4"/></svg></div>`,
+     bg:'#0B0B0C', wbg:'linear-gradient(150deg,#2A1A12,#0B0B0C)', wglow:'conic-gradient(#FF9F43,#FF5E62,#FFB86B,#FF9F43)', next:'17:30', nd:'תספורת וזקן · היום' },
+ 2:{ name:'סטודיו דנה', short:'סטודיו דנה', time:'10:12', date:'יום שני, 7 בדצמבר',
+     wall:`<div style="position:absolute;inset:0;background:#F6D9E4"></div><div style="position:absolute;width:420px;height:420px;border-radius:50%;background:#F08BB8;filter:blur(60px);top:-80px;right:-120px"></div><div style="position:absolute;width:380px;height:380px;border-radius:50%;background:#B9A4F2;filter:blur(70px);bottom:-60px;left:-140px"></div><div style="position:absolute;width:220px;height:220px;border-radius:50%;background:#FFE3B8;filter:blur(50px);top:360px;left:120px"></div>`,
+     icon:`<div class="g" style="inset:8px;background:conic-gradient(#E85D9A,#B44BD6,#F08BB8,#E85D9A)"></div><div class="m" style="font-family:'Frank Ruhl Libre';font-size:32px;color:#fff">ד</div>`,
+     bg:'#0E0C0E', wbg:'linear-gradient(150deg,#2B1426,#0E0C0E)', wglow:'conic-gradient(#E85D9A,#B44BD6,#F08BB8,#E85D9A)', next:'12:00', nd:'מניקור ג׳ל · מחר', light:true },
+ 3:{ name:'Pilates Lab', short:'Pilates Lab', time:'07:05', date:'יום שלישי, 8 בדצמבר',
+     wall:`<svg viewBox="0 0 390 844" width="390" height="844"><defs><linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#BFE3EA"/><stop offset=".25" stop-color="#E9F4F2"/><stop offset=".27" stop-color="#3C8FA3"/><stop offset="1" stop-color="#0F3F57"/></linearGradient></defs><rect width="390" height="844" fill="url(#sea)"/><path d="M0 300 Q100 288 200 298 T390 294" stroke="#fff" stroke-width="1.5" fill="none" opacity=".5"/><path d="M0 700 Q100 688 200 700 T390 694" stroke="#fff" stroke-width="1" fill="none" opacity=".3"/></svg>`,
+     icon:`<div class="g" style="inset:8px;background:conic-gradient(#2EC4B6,#4E9BFF,#7AE1C9,#2EC4B6)"></div><div class="ring" style="inset:16px"></div><div class="ring" style="inset:24px;border-color:rgba(255,255,255,.6)"></div>`,
+     bg:'#0A0F10', wbg:'linear-gradient(150deg,#0F2A2E,#0A0F10)', wglow:'conic-gradient(#2EC4B6,#4E9BFF,#7AE1C9,#2EC4B6)', next:'19:00', nd:'רפורמר · היום' , dark:true},
+ 4:{ name:'קליניקת גל', short:'קליניקת גל', time:'14:26', date:'יום רביעי, 9 בדצמבר',
+     wall:`<div style="position:absolute;inset:0;background:linear-gradient(180deg,#22332B,#0F1A15)"></div><svg viewBox="0 0 390 844" width="390" height="844" style="position:absolute;inset:0"><g fill="#0C1511" opacity=".9"><path d="M30 844 L60 520 L90 844z"/><path d="M110 844 L150 470 L190 844z"/><path d="M220 844 L255 540 L290 844z"/><path d="M300 844 L345 480 L390 844z"/></g><rect width="390" height="844" fill="url(#fog)"/><defs><linearGradient id="fog" x1="0" y1="0" x2="0" y2="1"><stop offset=".4" stop-color="#9FB8A8" stop-opacity="0"/><stop offset=".75" stop-color="#9FB8A8" stop-opacity=".22"/><stop offset="1" stop-color="#9FB8A8" stop-opacity="0"/></linearGradient></defs></svg>`,
+     icon:`<div class="g" style="inset:8px;background:conic-gradient(#7BD389,#2EC4B6,#B8E986,#7BD389)"></div><div class="m"><svg width="36" height="20" viewBox="0 0 36 20" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"><path d="M2 12 Q9 2 18 10 T34 8"/></svg></div>`,
+     bg:'#0B100D', wbg:'linear-gradient(150deg,#13261C,#0B100D)', wglow:'conic-gradient(#7BD389,#2EC4B6,#B8E986,#7BD389)', next:'16:00', nd:'עיסוי רקמות · היום' },
+ 5:{ name:'פאדל השרון', short:'פאדל השרון', time:'21:48', date:'יום חמישי, 10 בדצמבר',
+     wall:`<div style="position:absolute;inset:0;background:linear-gradient(180deg,#05060F,#141A3A)"></div>` + Array.from({length:26},(_,i)=>{const x=(i*53)%390,y=380+((i*97)%420),r=10+(i*7)%26,c=['#FFC857','#FF6B6B','#7AA7FF','#F9F871'][i%4];return `<div style="position:absolute;left:${x}px;top:${y}px;width:${r}px;height:${r}px;border-radius:50%;background:${c};filter:blur(${3+(i%4)}px);opacity:.55"></div>`}).join(''),
+     icon:`<div class="g" style="inset:8px;background:conic-gradient(#D7F75B,#FFC857,#9BE564,#D7F75B)"></div><div class="m"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="1.6"><circle cx="12" cy="12" r="8"/><path d="M5 7.5c4 1.5 4 7.5 0 9M19 7.5c-4 1.5-4 7.5 0 9"/></svg></div>`,
+     bg:'#0C0D0A', wbg:'linear-gradient(150deg,#262A10,#0C0D0A)', wglow:'conic-gradient(#D7F75B,#FFC857,#9BE564,#D7F75B)', next:'22:30', nd:'מגרש 2 · הערב' }
+};
+const n = new URLSearchParams(location.search).get('b')||'1';
+const b = B[n]; if(b.light) document.getElementById('s').classList.add('light');
+const bizIcon = `<div class="ic biz" style="background:${b.bg}">${b.icon}</div>`;
+const widget = `<div class="widget" style="background:${b.wbg}"><div class="g" style="position:absolute;width:150px;height:150px;border-radius:50%;filter:blur(40px);opacity:.55;background:${b.wglow};left:-60px;top:-70px"></div><div class="wn">${b.short}</div><div><div class="wd">התור הבא שלך</div><div class="wt">${b.next}</div></div><div class="wd">${b.nd}</div></div>`;
+document.getElementById('s').innerHTML = `
+ <div class="wall">${b.wall}</div>
+ <div class="sb" style="color:${b.dark?'#0F3F57':(b.light?'#3A1F2E':'#fff')}"><span>${b.time}</span><span>●●● 5G ▮</span></div>
+ <div class="clock" style="color:${b.dark?'#0F3F57':(b.light?'#3A1F2E':'#fff')};text-shadow:${(b.dark||b.light)?'none':''}"><div class="d">${b.date}</div><div class="t">${b.time}</div></div>
+ <div class="area">
+   ${widget}
+   <div class="app">${bizIcon}${b.name}</div>${gen('weather','מזג אוויר')}
+   ${gen('cal','לוח שנה')}${gen('photo','תמונות')}
+   ${gen('note','פתקים')}${gen('bank','בנק')}${gen('music','מוזיקה')}${gen('mail','דואר')}
+ </div>
+ <div class="dock">${['phone','msg','cam','map'].map(k=>`<div class="ic gen"><svg viewBox="0 0 24 24">${GEN[k]}</svg></div>`).join('')}</div>`;
+</script>
+</body>
+</html>
