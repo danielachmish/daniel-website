@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>סגנונות</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Amatic+SC:wght@400;700&family=Assistant:wght@400;600;800&family=Frank+Ruhl+Libre:wght@300;500;900&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Hebrew:wght@300;400;600;700&family=Rubik:wght@400;500;700;900&family=Secular+One&family=Suez+One&family=Heebo:wght@300;400;700;900&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:390px;min-height:844px}
+body{font-size:16px;line-height:1.45;overflow:hidden}
+.s{width:390px;height:844px;padding:28px 24px;position:relative;overflow:hidden;display:flex;flex-direction:column;gap:14px}
+.label{position:absolute;bottom:0;left:0;right:0;padding:10px 24px;font:600 14px 'Assistant',sans-serif;background:#fff;color:#000;border-top:1px solid #000;text-align:right}
+.top{display:flex;justify-content:space-between;align-items:baseline}
+.brand{font-size:22px}
+.date{font-size:15px}
+.hero{display:flex;align-items:flex-end;gap:12px}
+.hero .n{font-size:88px;line-height:.85}
+.hero .t{font-size:16px;padding-bottom:6px}
+.list{display:flex;flex-direction:column}
+.r{display:flex;gap:12px;align-items:baseline;padding:11px 0}
+.r .h{min-width:52px;font-variant-numeric:tabular-nums}
+.r .w{flex:1}
+.cta{min-height:52px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px}
+.bot{margin-top:auto;margin-bottom:44px;display:flex;flex-direction:column;gap:6px;font-size:15px}
+.q{align-self:flex-end;max-width:78%;padding:8px 12px}
+.a{align-self:flex-start;max-width:78%;padding:8px 12px}
+.slots{display:flex;gap:8px}
+.slots span{flex:1;text-align:center;padding:9px 0;font-variant-numeric:tabular-nums}
+
+/* 1 paper planner */
+.paper{background:#FBF8F1 repeating-linear-gradient(#FBF8F1 0 31px,#C9D7E8 31px 32px);color:#1C2B5A;font-family:'Assistant',sans-serif}
+.paper::before{content:"";position:absolute;top:0;bottom:0;right:44px;width:2px;background:#D9534F}
+.paper .brand,.paper .hero .n{font-family:'Amatic SC',cursive;font-weight:700}
+.paper .brand{font-size:34px}.paper .hero .n{font-size:110px}
+.paper .r{border-bottom:0;font-size:17px}.paper .r .h{font-weight:600}
+.paper .st{font-family:'Amatic SC';font-size:24px;font-weight:700;color:#B2302A}
+.paper .cta{border:2px solid #1C2B5A;color:#1C2B5A;transform:rotate(-1deg);background:#FFF3B0}
+.paper .q{background:#fff;border:1px solid #C9D7E8}.paper .a{background:#E8EEF8}
+.paper .slots span{border:1.5px dashed #1C2B5A}
+
+/* 2 magazine */
+.mag{background:#fff;color:#0A0A0A;font-family:'Assistant',sans-serif}
+.mag .brand{font-family:'Frank Ruhl Libre';font-weight:900;font-size:30px;letter-spacing:-.5px}
+.mag .hero .n{font-family:'Frank Ruhl Libre';font-weight:300;font-size:150px;line-height:.8}
+.mag .hero .t{font-family:'Frank Ruhl Libre';font-size:22px;font-style:italic;font-weight:500}
+.mag .r{border-top:1px solid #0A0A0A;font-size:17px}.mag .r .h{font-weight:800}
+.mag .st{background:#FF4F00;color:#000;padding:0 6px;font-weight:800}
+.mag .cta{background:#FF4F00;color:#000;font-size:19px;font-weight:800}
+.mag .q{border:1px solid #0A0A0A}.mag .a{background:#0A0A0A;color:#fff}
+.mag .slots span{border:1px solid #0A0A0A;font-weight:800}
+
+/* 3 swiss */
+.swiss{background:#EDEDE8;color:#111;font-family:'Heebo',sans-serif}
+.swiss .brand{font-weight:900;font-size:26px}
+.swiss .blk{background:#E30613;color:#fff;margin:0 -24px;padding:18px 24px}
+.swiss .hero .n{font-weight:900;font-size:120px;letter-spacing:-4px}
+.swiss .hero .t{font-weight:700}
+.swiss .r{border-top:3px solid #111;font-weight:400}.swiss .r .h{font-weight:900}
+.swiss .st{font-weight:900}
+.swiss .cta{background:#111;color:#EDEDE8;font-weight:900}
+.swiss .q{background:#fff}.swiss .a{background:#111;color:#fff}
+.swiss .slots span{background:#fff;font-weight:900}
+
+/* 4 brutal */
+.brutal{background:#fff;color:#000;font-family:'IBM Plex Mono',monospace;font-size:15px}
+.brutal .brand{font-weight:600;font-size:20px;background:#000;color:#fff;padding:2px 8px}
+.brutal .hero .n{font-size:96px;font-weight:600}
+.brutal .hero .t{font-family:'IBM Plex Sans Hebrew'}
+.brutal .list{border:2px solid #000}
+.brutal .r{border-bottom:2px solid #000;padding:10px 12px;font-family:'IBM Plex Sans Hebrew'}.brutal .r:last-child{border-bottom:0}
+.brutal .r .h{font-family:'IBM Plex Mono';font-weight:600}
+.brutal .st{background:#FFE600;padding:0 4px}
+.brutal .cta{border:2px solid #000;box-shadow:6px 6px 0 #000;background:#FFE600;font-family:'IBM Plex Sans Hebrew'}
+.brutal .q,.brutal .a{border:2px solid #000;font-family:'IBM Plex Sans Hebrew'}.brutal .a{background:#000;color:#fff}
+.brutal .slots span{border:2px solid #000;font-weight:600}
+
+/* 5 retro 70s */
+.retro{background:#F3E3C3;color:#3B2417;font-family:'Rubik',sans-serif}
+.retro .brand{font-family:'Suez One';font-size:30px;color:#C8471D}
+.retro .stripes{height:18px;margin:0 -24px;background:linear-gradient(#E39B2D 0 33%,#C8471D 33% 66%,#7A3B1E 66%)}
+.retro .hero .n{font-family:'Suez One';font-size:110px;color:#C8471D}
+.retro .r{border-top:2px dotted #7A3B1E}.retro .r .h{font-weight:700}
+.retro .st{color:#A8361A;font-weight:700}
+.retro .cta{background:#3B2417;color:#F3E3C3;border-radius:999px}
+.retro .q{background:#fff6e3;border-radius:16px}.retro .a{background:#E39B2D;border-radius:16px}
+.retro .slots span{border:2px solid #3B2417;border-radius:999px;font-weight:700}
+
+/* 6 dark luxe */
+.luxe{background:#0E0E0C;color:#EDE6D6;font-family:'IBM Plex Sans Hebrew',sans-serif}
+.luxe .brand{font-family:'Frank Ruhl Libre';font-weight:500;font-size:26px;letter-spacing:1px}
+.luxe .hero .n{font-family:'Frank Ruhl Libre';font-weight:300;font-size:120px;color:#D8B877}
+.luxe .r{border-top:1px solid #3A362E;font-weight:300}.luxe .r .h{color:#D8B877}
+.luxe .st{color:#E9A38F}
+.luxe .cta{border:1px solid #D8B877;color:#D8B877;letter-spacing:1px}
+.luxe .q{background:#1E1C18}.luxe .a{border:1px solid #3A362E}
+.luxe .slots span{border:1px solid #D8B877;color:#D8B877}
+
+/* 7 extreme minimal (from before) */
+.min{background:#fff;color:#000;font-family:'IBM Plex Sans Hebrew',sans-serif}
+.min .brand{font-weight:500}
+.min .hero .n{font-weight:300}
+.min .r{border-top:1px solid #000}
+.min .cta{background:#000;color:#fff;font-weight:400}
+.min .q,.min .a{padding:4px 0}
+.min .slots span{border:1px solid #000}
+
+/* 8 native ios-like */
+.ios{background:#F2F2F7;color:#000;font-family:'Heebo',sans-serif}
+.ios .brand{font-weight:700;font-size:30px}
+.ios .hero{background:#fff;border-radius:14px;padding:14px 16px}
+.ios .hero .n{font-weight:700;font-size:64px;color:#000}
+.ios .list{background:#fff;border-radius:14px;padding:0 16px}
+.ios .r{border-bottom:.5px solid #C6C6C8}.ios .r:last-child{border-bottom:0}.ios .r .h{color:#3C3C43}
+.ios .st{color:#C4281C;font-weight:700}
+.ios .cta{background:#0A64D6;color:#fff;border-radius:12px}
+.ios .q{background:#E9E9EB;border-radius:18px}.ios .a{background:#0A64D6;color:#fff;border-radius:18px}
+.ios .slots span{background:#fff;border-radius:10px;color:#0A64D6;font-weight:700}
+
+/* 9 neo-playful */
+.play{background:#F4F1FF;color:#1B1340;font-family:'Rubik',sans-serif}
+.play .brand{font-weight:900;font-size:28px}
+.play .shape{position:absolute;border-radius:50%}
+.play .hero .n{font-weight:900;font-size:104px;color:#1B1340}
+.play .r{background:#fff;border:2px solid #1B1340;border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.play .st{background:#FF7A59;color:#1B1340;border-radius:999px;padding:0 8px;font-weight:700}
+.play .cta{background:#1B1340;color:#fff;border-radius:16px}
+.play .q{background:#fff;border:2px solid #1B1340;border-radius:16px}.play .a{background:#C9F0E4;border:2px solid #1B1340;border-radius:16px}
+.play .slots span{background:#FFD23F;border:2px solid #1B1340;border-radius:12px;font-weight:700}
+</style>
+</head>
+<body>
+<div class="s" id="screen">
+  <div class="top"><span class="brand">ביומן</span><span class="date">יום שני, 7.12</span></div>
+  <div class="blk-wrap"></div>
+  <div class="hero"><span class="n">9</span><span class="t">תורים היום<br>2 לא אישרו</span></div>
+  <div class="list">
+    <div class="r"><span class="h">11:00</span><span class="w">נועה לוי</span><span class="st">לא אישרה</span></div>
+    <div class="r"><span class="h">14:00</span><span class="w">דני כהן</span><span>מולא מהמתנה</span></div>
+    <div class="r"><span class="h">15:30</span><span class="w">אבי מזרחי</span><span class="st">לא אישר</span></div>
+  </div>
+  <div class="cta">שלח תזכורת לשניים</div>
+  <div class="bot">
+    <div class="q">אפשר תור מחר אחה״צ?</div>
+    <div class="a">מחר פנוי ב:</div>
+    <div class="slots"><span>14:00</span><span>16:30</span><span>18:00</span></div>
+  </div>
+  <div class="label"></div>
+</div>
+<script>
+const NAMES={paper:'1 · יומן נייר',mag:'2 · מגזין',swiss:'3 · שוויצרי',brutal:'4 · ברוטליסטי',retro:'5 · רטרו ישראלי',luxe:'6 · כהה ויוקרתי',min:'7 · מינימלי קיצוני',ios:'8 · נייטיב (כמו אפליקציות אפל)',play:'9 · שובב'};
+const t=new URLSearchParams(location.search).get('t')||'min';
+const s=document.getElementById('screen'); s.classList.add(t);
+document.querySelector('.label').textContent=NAMES[t];
+const w=document.querySelector('.blk-wrap');
+if(t==='swiss'){ const h=document.querySelector('.hero'); const b=document.createElement('div'); b.className='blk'; h.replaceWith(b); b.appendChild(h); }
+if(t==='retro'){ w.className='stripes'; }
+if(t==='play'){ [['#FFD23F',140,-40,-50],['#FF7A59',90,250,-30]].forEach(([c,z,x,y])=>{const d=document.createElement('div');d.className='shape';Object.assign(d.style,{background:c,width:z+'px',height:z+'px',left:x+'px',top:y+'px',zIndex:0,opacity:.9});s.prepend(d);}); s.querySelectorAll(':scope > :not(.shape)').forEach(e=>{e.style.position=e.classList.contains('label')?'absolute':'relative';e.style.zIndex=1}); }
+</script>
+</body>
+</html>
