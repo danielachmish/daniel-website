@@ -26,8 +26,9 @@ export function parseCsv(text: string): string[][] {
 
 const esc = (v: unknown) => {
   const s = v == null ? '' : v instanceof Date ? v.toISOString() : Array.isArray(v) ? v.join('|') : typeof v === 'object' ? JSON.stringify(v) : String(v);
-  // מונע הזרקת נוסחאות כשפותחים באקסל
-  const safe = /^[=+\-@]/.test(s) && !/^[+-]?\d/.test(s) ? "'" + s : s;
+  // מגן מהזרקת נוסחאות: כל ערך שמתחיל בתו שאקסל מפרש כנוסחה מקבל ' בהתחלה,
+  // חוץ ממספר/טלפון "נקי" לגמרי (+972..., -12.5) כדי שמספרים יישארו מספרים
+  const safe = /^[=+\-@\t\r]/.test(s) && !/^[+-]?[\d\s().-]+$/.test(s) ? "'" + s : s;
   return /[",\n\r]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;
 };
 export function toCsv(rows: Record<string, unknown>[], cols?: string[]): string {

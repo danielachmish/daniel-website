@@ -93,3 +93,18 @@ describe('מטריצת הרשאות', () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe('הפניות בין עסקים', () => {
+  it('אי אפשר לקשר רשומה לשורה של עסק אחר, גם מקוד שעוקף בדיקות', async () => {
+    const foreignSvc = Bz.svc.id;
+    // נתיב ה-API
+    const headers = { origin: H, cookie: `bym_s=${tok.owner}`, 'content-type': 'application/json' };
+    const r = new NextRequest(`${H}/api/b/${A.biz.id}/waitlist`, { method: 'POST', headers, body: JSON.stringify({ customerId: A.cust.id, serviceId: foreignSvc, day: '2099-01-01' }) });
+    const res: Response = await (B as any).POST(r, { params: Promise.resolve({ bid: A.biz.id, path: ['waitlist'] }) });
+    expect([res.status, await res.text()]).toEqual([400, expect.anything()]);
+    // ישירות במסד (הטריגר), גם בהקשר מערכת
+    await expect(withSystem((q) => q('INSERT INTO waitlist_entries (business_id, customer_id, service_id, day) VALUES ($1,$2,$3,$4)', [A.biz.id, A.cust.id, foreignSvc, '2099-01-01']))).rejects.toThrow(/cross-business/);
+    await expect(withBusiness(A.biz.id, (q) => q('UPDATE customers SET merged_into=$1 WHERE id=$2', [Bz.cust.id, A.cust.id]))).rejects.toThrow(/cross-business/);
+    await expect(withBusiness(A.biz.id, (q) => q('INSERT INTO service_performers (business_id, service_id, resource_id) VALUES ($1,$2,$3)', [A.biz.id, A.svc.id, Bz.staff[0].id]))).rejects.toThrow(/cross-business/);
+  });
+});

@@ -40,7 +40,8 @@ export const settingsRoutes: RouteDef[] = [
   } },
   { method: 'PATCH', path: 'settings', roles: ADMINS, fn: async (c) => {
     const d = await body(c.req, SettingsPatch);
-    const merged: any = settingsOf(c.biz.settings);
+    // שומרים גם מפתחות שלא בברירות המחדל (למשל waPhoneNumberId), אחרת שמירת הגדרה כלשהי מנתקת את הוואטסאפ
+    const merged: any = { ...(c.biz.settings || {}), ...settingsOf(c.biz.settings) };
     for (const [k, v] of Object.entries(d)) merged[k] = typeof v === 'object' && v !== null ? { ...merged[k], ...v } : v;
     if (merged.cancel.lateFeeAgorot > 10000) throw bad('fee', 'דמי ביטול לא יכולים לעלות על ₪100 (חוק הגנת הצרכן, לאימות עם עו"ד)');
     await c.q('UPDATE businesses SET settings=$2 WHERE id=$1', [c.biz.id, merged]);
@@ -136,9 +137,11 @@ export const settingsRoutes: RouteDef[] = [
     const d = await body(c.req, z.object({ phone: z.string(), phoneNumberId: z.string().max(40).optional() }));
     const phone = normalizePhone(d.phone);
     if (!phone) throw bad('invalid_phone', 'מספר טלפון לא תקין');
-    const s = { ...(c.biz.settings || {}), waPhoneNumberId: d.phoneNumberId || null };
-    await c.q("UPDATE businesses SET whatsapp_phone=$2, whatsapp_status=$3, settings=$4 WHERE id=$1", [c.biz.id, phone, d.phoneNumberId ? 'connected' : 'pending', s]);
-    await audit(c.q, { businessId: c.biz.id, actorKind: c.actor.kind, actorId: c.actor.id, action: 'whatsapp.connect', entity: 'business', entityId: c.biz.id });
-    return { status: d.phoneNumberId ? 'connected' : 'pending' };
+    // בעל העסק רק מבקש. החיבור עצמו (status=connected) נעשה ע"י צוות dlx אחרי אימות מול Meta, בלוח הניהול,
+    // כי מי שמחזיק phone_number_id מקבל את ההודעות הנכנסות של המספר ושולח בשמו.
+    const s = { ...(c.biz.settings || {}), waPhoneNumberId: null, waPhoneNumberIdRequested: d.phoneNumberId || null };
+    await c.q("UPDATE businesses SET whatsapp_phone=$2, whatsapp_status='pending', settings=$3 WHERE id=$1", [c.biz.id, phone, s]);
+    await audit(c.q, { businessId: c.biz.id, actorKind: c.actor.kind, actorId: c.actor.id, action: 'whatsapp.request', entity: 'business', entityId: c.biz.id });
+    return { status: 'pending' };
   } },
 ];

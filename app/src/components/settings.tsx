@@ -319,7 +319,7 @@ function Integrations() {
     <div className="col">
       <section><h2>וואטסאפ</h2>
         <p className="mu small">{s.data.page.whatsappStatus === 'connected' ? 'מחובר למספר של העסק ✓' : s.data.page.whatsappStatus === 'pending' ? 'בתהליך אישור אצל Meta' : 'כרגע ההודעות יוצאות מהמספר המשותף של ביומן, בשם העסק שלך.'}</p>
-        {owner && <form className="col mt8" onSubmit={async (e) => { e.preventDefault(); try { const r = await api(`/api/b/${bid}/whatsapp`, { body: { phone: wa.phone, phoneNumberId: wa.phoneNumberId || undefined } }); toast(r.status === 'connected' ? 'מחובר ✓' : 'נשמר, ממתין לאישור'); s.reload(); } catch (er: any) { toast(er.message); } }}>
+        {owner && <form className="col mt8" onSubmit={async (e) => { e.preventDefault(); try { const r = await api(`/api/b/${bid}/whatsapp`, { body: { phone: wa.phone, phoneNumberId: wa.phoneNumberId || undefined } }); toast('נשמר. נאמת מול Meta ונחבר תוך יום עסקים'); s.reload(); } catch (er: any) { toast(er.message); } }}>
           <div className="field"><label htmlFor="phone">מספר הוואטסאפ של העסק</label><PhoneInput value={wa.phone} onChange={(v) => setWa({ ...wa, phone: v })} /></div>
           <div className="field"><label htmlFor="pnid">Phone number ID (מ-Meta)</label><input id="pnid" className="input ltr" value={wa.phoneNumberId} onChange={(e) => setWa({ ...wa, phoneNumberId: e.target.value })} /><span className="hint">חיבור בלחיצה (Embedded Signup) יופעל אחרי אימות החברה ב-Meta.</span></div>
           <button className="btn">שמירה</button></form>}

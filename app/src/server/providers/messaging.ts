@@ -37,7 +37,7 @@ async function sendWhatsAppMeta(m: OutMsg): Promise<SendResult> {
   } else {
     payload = { messaging_product: 'whatsapp', to, type: 'text', text: { body: m.body.slice(0, 4096), preview_url: true } };
   }
-  const r = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const r = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(10000) });
   const j: any = await r.json().catch(() => ({}));
   if (!r.ok) return { ok: false, error: j?.error?.message || `http ${r.status}`, costMicroUsd: 0 };
   return { ok: true, providerId: j?.messages?.[0]?.id, costMicroUsd: m.template ? COST.wa_utility : COST.wa_service };

@@ -55,7 +55,13 @@ export async function enqueue(q: Q, m: Enqueue) {
 /** שולח הודעה אחת מה-outbox (נקרא מתהליך הרקע, בהקשר מערכת) */
 export async function sendOne(q: Q, msg: any) {
   const biz = await q.one('SELECT whatsapp_status, settings FROM businesses WHERE id=$1', [msg.business_id]);
-  const res = await deliver({ channel: msg.channel, to: msg.to_phone, body: msg.body, buttons: msg.buttons || undefined, fromPhoneNumberId: biz?.whatsapp_status === 'connected' ? biz?.settings?.waPhoneNumberId : null });
+  let res: Awaited<ReturnType<typeof deliver>>;
+  try {
+    res = await deliver({ channel: msg.channel, to: msg.to_phone, body: msg.body, buttons: msg.buttons || undefined, fromPhoneNumberId: biz?.whatsapp_status === 'connected' ? biz?.settings?.waPhoneNumberId : null });
+  } catch (e) {
+    // תקלת רשת או timeout: נחשב כשליחה שנכשלה (עם ניסיון חוזר), לא מפיל את כל הקבוצה
+    res = { ok: false, error: String((e as Error)?.message || e).slice(0, 300) } as any;
+  }
   const month = new Date().toISOString().slice(0, 7);
   if (res.ok) {
     await q("UPDATE messages SET status='sent', provider_id=$2, cost_micro_usd=$3, attempts=attempts+1 WHERE id=$1", [msg.id, res.providerId, res.costMicroUsd]);

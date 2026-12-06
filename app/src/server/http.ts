@@ -25,6 +25,7 @@ export function route(fn: (req: NextRequest, params: Record<string, any>) => Pro
       if (e instanceof ZodError) return json({ error: 'invalid', message: 'נתונים לא תקינים', issues: e.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) }, 400);
       const pgCode = (e as any)?.code;
       if (pgCode === '23P01') return json({ error: 'slot_taken', message: 'השעה נתפסה הרגע' }, 409);
+      if (pgCode === '23503') return json({ error: 'bad_reference', message: 'פריט שנבחר לא קיים' }, 400);
       console.error('[api]', req.method, req.nextUrl.pathname, e);
       return json({ error: 'server', message: 'משהו השתבש. נסו שוב' }, 500);
     }

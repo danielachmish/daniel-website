@@ -173,6 +173,9 @@ async function notifyCreated(q: Q, biz: Biz, appt: any, cust: any, serviceName: 
 }
 
 export async function createDepositPayment(q: Q, biz: Biz, appt: any, cust: any) {
+  // קישור אחד לכל תור: אם כבר נוצר (למשל נשלח בוואטסאפ), מחזירים אותו, כדי שלא ישלמו פעמיים
+  const existing = await q.one("SELECT id, pay_url FROM payments WHERE appointment_id=$1 AND kind='deposit' AND status IN ('pending','succeeded') ORDER BY created_at LIMIT 1", [appt.id]);
+  if (existing?.pay_url) return { id: existing.id, url: existing.pay_url };
   const p = await q.one(`INSERT INTO payments (business_id, appointment_id, customer_id, amount_agorot, method, kind, status, created_by)
     VALUES ($1,$2,$3,$4,'card_link','deposit','pending','system') RETURNING id`, [biz.id, appt.id, cust.id, appt.deposit_agorot]);
   const link = await createPaymentLink({ paymentId: p.id, amountAgorot: appt.deposit_agorot, description: `מקדמה: ${biz.name}`, customerName: cust.name, customerPhone: cust.phone, successUrl: manageLink(appt.id) });

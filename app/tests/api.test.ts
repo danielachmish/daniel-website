@@ -177,6 +177,9 @@ describe('הזמנה ציבורית', () => {
     const r = await pub('POST', 'book', { cookie: `bym_c=${custTok}`, body: { serviceIds: [A.svc.id], start: at(4, 12).toISOString(), name: 'נטע', policyAccepted: true } });
     const d = await r.json();
     expect(d.status).toBe('pending_deposit');
+    // קישור תשלום אחד בלבד לתור (גם זה שנשלח בהודעה וגם זה שבדפדפן)
+    const pays = await withBusiness(A.biz.id, (q) => q("SELECT id FROM payments WHERE appointment_id=$1 AND kind='deposit'", [d.id]));
+    expect(pays.length).toBe(1);
     const u = new URL(d.payUrl); const id = u.pathname.split('/').pop()!;
     const g = await (await PAY.GET(req('GET', `/api/pay/${id}${u.search}`), { params: Promise.resolve({ id }) } as any)).json();
     expect(g.amount).toBe('₪30');

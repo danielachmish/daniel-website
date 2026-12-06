@@ -6,15 +6,23 @@ import { getBusiness, cancelAppointment, whenText } from './booking';
 import { TPL, BTN, render, type Lang } from './i18n';
 import { bookLink } from './links';
 
-export async function sendOutbox(limit = 100) {
-  // נועלים קבוצה של הודעות (SKIP LOCKED מונע שליחה כפולה כששני תהליכים רצים במקביל)
-  return withSystem(async (q) => {
-    const msgs = await q(`SELECT * FROM messages WHERE status='queued' AND direction='out' AND send_after <= now() AND attempts < 5
-      ORDER BY send_after LIMIT $1 FOR UPDATE SKIP LOCKED`, [limit]);
-    let sent = 0;
-    for (const m of msgs) if (await sendOne(q, m)) sent++;
-    return { picked: msgs.length, sent };
-  });
+export async function sendOutbox(limit = 100, budgetMs = 40000) {
+  // שלב 1: תופסים קבוצה בעסקה קצרה ודוחים אותה ב-5 דקות (חכירה). SKIP LOCKED מונע שני תהליכים על אותה הודעה.
+  const msgs = await withSystem((q) => q(`UPDATE messages SET send_after = now() + interval '5 minutes' WHERE id IN (
+      SELECT id FROM messages WHERE status='queued' AND direction='out' AND send_after <= now() AND attempts < 5
+      ORDER BY send_after LIMIT $1 FOR UPDATE SKIP LOCKED) RETURNING *`, [limit]));
+  // שלב 2: כל הודעה בעסקה משלה, כך שכשל באחת לא מחזיר את מה שכבר נשלח
+  const t0 = Date.now();
+  let sent = 0;
+  const left: string[] = [];
+  for (const m of msgs) {
+    if (Date.now() - t0 > budgetMs) { left.push(m.id); continue; }
+    try { if (await withSystem((q) => sendOne(q, m))) sent++; }
+    catch (e) { await withSystem((q) => q("UPDATE messages SET attempts=attempts+1, error=$2 WHERE id=$1", [m.id, String((e as Error)?.message || e).slice(0, 300)])); }
+  }
+  // מה שלא הספקנו חוזר לתור מיד
+  if (left.length) await withSystem((q) => q("UPDATE messages SET send_after=now() WHERE id = ANY($1::uuid[]) AND status='queued'", [left]));
+  return { picked: msgs.length, sent };
 }
 
 export async function reminders() {
@@ -51,7 +59,8 @@ export async function expireHolds() {
   for (const a of due) {
     await withBusiness(a.business_id, async (q) => {
       const biz = await getBusiness(q, a.business_id);
-      const cur = await q.one("SELECT * FROM appointments WHERE id=$1 AND status='pending_deposit' AND hold_expires_at < now()", [a.id]);
+      // נעילה: אם המקדמה שולמה בדיוק עכשיו, הסטטוס כבר לא pending_deposit ולא נבטל תור ששולם
+      const cur = await q.one("SELECT * FROM appointments WHERE id=$1 AND status='pending_deposit' AND hold_expires_at < now() FOR UPDATE", [a.id]);
       if (!cur) return;
       await cancelAppointment(q, biz, { kind: 'system' }, a.id, { by: 'system', reason: 'deposit_not_paid', notify: false, fill: false });
       await q("UPDATE payments SET status='failed' WHERE appointment_id=$1 AND kind='deposit' AND status='pending'", [a.id]);
