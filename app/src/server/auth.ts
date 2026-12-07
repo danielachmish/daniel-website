@@ -12,6 +12,14 @@ const OTP_TTL_MIN = 10;
 const MAX_FAILURES = 5;
 const LOCK_MIN = 15;
 
+/** פיילוט באוויר לפני שחובר ספק SMS: הקוד מוצג במסך רק למספרים שברשימה (PILOT_SHOW_CODE_PHONES).
+ *  נכבה מעצמו ברגע שמחברים ספק SMS אמיתי. */
+function pilotScreenCode(phone: string) {
+  if ((process.env.SMS_PROVIDER || 'mock') !== 'mock') return false;
+  const list = (process.env.PILOT_SHOW_CODE_PHONES || '').split(',').map((x) => normalizePhone(x.trim())).filter(Boolean);
+  return list.includes(phone);
+}
+
 export async function requestOtp(rawPhone: string): Promise<{ phone: string; devCode?: string }> {
   const phone = normalizePhone(rawPhone);
   if (!phone) throw bad('invalid_phone', 'מספר הטלפון לא תקין');
@@ -27,7 +35,7 @@ export async function requestOtp(rawPhone: string): Promise<{ phone: string; dev
   // הקוד נשלח ב-SMS (וואטסאפ דורש תבנית אימות מאושרת; יתווסף אחרי אישור Meta)
   await deliver({ channel: 'sms', to: phone, body: `הקוד שלך לביומן: ${code}\nתקף ל-${OTP_TTL_MIN} דקות. לא לשתף.` });
   // סביבת פיתוח בלבד (לא בייצור): הקוד חוזר בתשובה כדי לבדוק בלי SMS
-  const echo = process.env.NODE_ENV !== 'production' && process.env.OTP_DEV_ECHO === '1';
+  const echo = (process.env.NODE_ENV !== 'production' && process.env.OTP_DEV_ECHO === '1') || pilotScreenCode(phone);
   return echo ? { phone, devCode: code } : { phone };
 }
 

@@ -1,4 +1,42 @@
-# פריסה ל-Vercel
+# העלאה לאוויר: הדרך הקצרה (בלי טרמינל)
+
+**1. מסד נתונים: Supabase** (או Neon, אותו דבר)
+- supabase.com ← New project ← אזור **Frankfurt (eu-central-1)** ← סיסמה חזקה (לשמור אצלך).
+- SQL Editor ← New query ← מדביקים את כל התוכן של `app/deploy/setup.sql` ← Run.
+- בסוף מופיעה טבלה עם 4 ערכים: סיסמת המסד, APP_SECRET, DATA_ENCRYPTION_KEY, CRON_SECRET. משאירים את הלשונית פתוחה.
+- Connect (למעלה) ← **Transaction pooler** ← מעתיקים את הכתובת. מחליפים בה `postgres.` ב-`beyoman_app.` ואת `[YOUR-PASSWORD]` בערך 1 מהטבלה. זה ה-`DATABASE_URL`.
+
+**2. Vercel**
+- vercel.com ← Add New ← Project ← מחברים את GitHub ← בוחרים את `daniel-website`.
+- **Root Directory: `app`** (חשוב).
+- Environment Variables:
+
+| שם | ערך |
+|---|---|
+| `DATABASE_URL` | מסעיף 1 |
+| `DB_APP_ROLE` | `beyoman_app` |
+| `APP_SECRET` | ערך 2 |
+| `DATA_ENCRYPTION_KEY` | ערך 3 |
+| `CRON_SECRET` | ערך 4 |
+| `APP_URL` | בינתיים `https://placeholder.vercel.app`. מעדכנים אחרי הפריסה הראשונה |
+| `PILOT_SHOW_CODE_PHONES` | המספר שלך, למשל `0501234567` (קוד הכניסה יוצג במסך עד שיחובר SMS) |
+
+- Deploy. אחרי שזה עולה: Settings ← Git ← **Production Branch** = `ccr-aa011a05-f591z9` (שם נמצא הקוד; האתר הקיים ב-main לא מושפע).
+- מעדכנים את `APP_URL` לכתובת שקיבלתם (למשל `https://beyoman.vercel.app`) ← Deployments ← Redeploy.
+
+**3. תזכורות כל דקה (חינם)**
+- cron-job.org ← חשבון ← Create cronjob ← כתובת `https://<הכתובת שלך>/api/cron/tick` ← כל דקה ← Advanced ← Headers: `Authorization` = `Bearer <ערך 4>`.
+- (ב-Vercel Pro אפשר במקום זה לשנות ב-`vercel.json` ל-`* * * * *`.)
+
+**4. כניסה**
+- `<הכתובת>/start`: פותחים עסק עם המספר שהגדרתם ב-`PILOT_SHOW_CODE_PHONES`. הקוד יופיע במסך.
+- דף העסק ללקוחות: `<הכתובת>/b/<שם העסק>`.
+
+> בשלב הזה אין שליחת הודעות אמיתית. לקוחות "אמיתיים" לא יוכלו לקבל קוד עד שיחובר ספק SMS.
+
+---
+
+# המדריך המלא
 
 ## 1. מסד נתונים
 Postgres מנוהל באירופה (מומלץ: Neon, אזור Frankfurt; גם Supabase או RDS מתאימים).
